@@ -1,0 +1,3 @@
+[submodule "external/bodyslide"]
+	path = external/bodyslide
+	url = https://github.com/ousnius/bodyslide-and-outfit-studio
