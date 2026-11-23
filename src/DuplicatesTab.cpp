@@ -3,6 +3,7 @@
 #include "BodyModel.h"
 #include "PreviewView.h"
 
+#include <wx/choice.h>
 #include <wx/radiobox.h>
 #include <wx/sizer.h>
 #include <wx/slider.h>
@@ -31,6 +32,17 @@ DuplicatesTab::DuplicatesTab(wxWindow* parent)
 								  wxRA_SPECIFY_COLS | wxNO_BORDER);
 	weightChoice->SetSelection(1);
 	top->Add(weightChoice, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 12);
+	top->Add(new wxStaticText(this, wxID_ANY, "Lighting:"), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
+	const wxString lightings[3] = {"BodySlide", "Tweaked", "Window"};
+	lightingChoice = new wxChoice(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, 3, lightings);
+	lightingChoice->SetSelection(0);
+	lightingChoice->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) {
+		const Lighting l = static_cast<Lighting>(lightingChoice->GetSelection());
+		SetLighting(l);
+		if (onLightingChanged)
+			onLightingChanged(l);
+	});
+	top->Add(lightingChoice, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 12);
 	summary = new wxStaticText(this, wxID_ANY, "Open a folder to look for duplicates.");
 	top->Add(summary, 1, wxALIGN_CENTER_VERTICAL);
 	sizer->Add(top, 0, wxEXPAND | wxALL, 6);
@@ -291,4 +303,10 @@ void DuplicatesTab::ShowItem(wxTreeListItem item) {
 		views[v]->ShowShapes(verts);
 		viewLabels[v]->SetLabel((v == 0 ? (info->groupRow ? "Second: " : "Clicked: ") : "Group's first: ") + row.presetName);
 	}
+}
+
+void DuplicatesTab::SetLighting(Lighting lighting) {
+	lightingChoice->SetSelection(static_cast<int>(lighting));
+	for (PreviewView* v : views)
+		v->SetLighting(lighting);
 }

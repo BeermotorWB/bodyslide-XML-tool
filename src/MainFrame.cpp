@@ -118,6 +118,18 @@ MainFrame::MainFrame()
 	duplicates->onContextMenu = [this](wxWindow* where, const std::vector<size_t>& selected) { ShowRowMenu(where, selected); };
 	notebook->AddPage(duplicates, "Duplicates");
 
+	// Preview lighting: one setting for both tabs, saved in the ini.
+	const Lighting lighting = LightingFromName(settings.PreviewLighting());
+	preview->SetLighting(lighting);
+	duplicates->SetLighting(lighting);
+	auto lightingChanged = [this](Lighting l) {
+		settings.SetPreviewLighting(LightingName(l));
+		preview->SetLighting(l);
+		duplicates->SetLighting(l);
+	};
+	preview->onLightingChanged = lightingChanged;
+	duplicates->onLightingChanged = lightingChanged;
+
 	CreateStatusBar(3);
 	const int widths[3] = {-3, -3, -2};
 	SetStatusWidths(3, widths);

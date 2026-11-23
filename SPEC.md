@@ -168,8 +168,7 @@ The window has two tabs. **Presets**: open, sort, remediate (fix or delete non-C
   selected. Every delete is logged (`delete`). The views show the preset last clicked or arrowed to.
 - Right-click is the same on both tabs: set category, use the sorter's category, Set body, Delete.
 - BodySlide's shaders are built into the exe and unpacked to `%TEMP%` at start (single exe).
-- **After the MVP:** better lighting and shading than BodySlide's preview (modern shaders; the target
-  GPU is fast), as its own milestone.
+- Lighting: see "Lighting" below.
 
 ## 6. Duplicates
 
@@ -203,6 +202,21 @@ almost-identical "big boobs with giant ass" presets) and culling them by hand.
   a light and a dark version (`src/Theme.*`). The 3D view background is BodySlide's light grey in
   light mode and dark grey in dark mode.
 
+## Lighting
+
+- A **Lighting** dropdown on the Preview and Duplicates tabs (one setting, saved in the ini):
+  - **BodySlide**: BodySlide's own `default` shader, unchanged (the default).
+  - **Tweaked**: a copy of it with small changes: one more directional light from above and in front of
+    the camera, the flat frontal light at 75%, and the skin's `_sk` map (texture slot 2) tinting the light
+    that wraps past the shadow edge.
+  - **Window**: Tweaked lit by strong sunlight from high on one side (view space, so it stays on the side
+    facing the viewer); frontal and ambient light turned down.
+- Our shaders live in `res/shaders/` (`bsxt_tweaked.glsl` holds the shared code, the `.frag` files set its
+  knobs) and are built into the exe with BodySlide's. They use BodySlide's `default.vert`.
+- Tried and dropped (2026-11-23): a from-scratch PBR skin shader after Community Shaders' Advanced Skin,
+  raytraced shadows (CPU and Vulkan ray query), spotlight and candle lights. BodySlide's own look with
+  small tweaks looked better.
+
 ## Technical
 
 - C++ / wxWidgets / CMake / vcpkg, the same stack as BodySlide, so its code drops in as is.
@@ -228,4 +242,3 @@ almost-identical "big boobs with giant ass" presets) and culling them by hand.
 
 ## Later / to discuss
 
-- Better lighting and shading in the preview (post-MVP milestone).

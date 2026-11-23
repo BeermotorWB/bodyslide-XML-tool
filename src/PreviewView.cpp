@@ -15,6 +15,33 @@
 
 using namespace nifly;
 
+namespace {
+struct LightingInfo {
+	Lighting lighting;
+	const char* name;
+	const char* frag; // Fragment shader in res/shaders
+};
+const LightingInfo kLightings[] = {
+	{Lighting::BodySlide, "BodySlide", "default.frag"},
+	{Lighting::Tweaked, "Tweaked", "bsxt_tweaked.frag"},
+	{Lighting::Window, "Window", "bsxt_window.frag"},
+};
+} // namespace
+
+Lighting LightingFromName(const wxString& name) {
+	for (const LightingInfo& l : kLightings)
+		if (name.IsSameAs(l.name, false))
+			return l.lighting;
+	return Lighting::BodySlide;
+}
+
+const char* LightingName(Lighting lighting) {
+	for (const LightingInfo& l : kLightings)
+		if (l.lighting == lighting)
+			return l.name;
+	return "BodySlide";
+}
+
 PreviewView::PreviewView(wxWindow* parent)
 	: wxGLCanvas(parent, GLSurface::GetGLAttribs(), wxID_ANY, wxDefaultPosition, wxDefaultSize, wxFULL_REPAINT_ON_RESIZE) {
 	context = std::make_unique<wxGLContext>(this, nullptr, &GLSurface::GetGLContextAttribs());
@@ -144,8 +171,14 @@ void PreviewView::AddShapeTextures(const std::string& shapeName) {
 		return;
 	const std::string shaders = Config["AppDir"] + "/res/shaders/";
 	const bool pbr = m->pbr && gls.IsPBREnabled();
-	GLMaterial* mat = gls.AddMaterial(texFiles, shaders + (pbr ? "sk_truepbr.vert" : "default.vert"),
-									  shaders + (pbr ? "sk_truepbr.frag" : "default.frag"), false, m->hasShader, pbr);
+	// Our lightings: copies of BodySlide's default.frag with its default.vert (True PBR shapes keep theirs)
+	std::string frag = pbr ? "sk_truepbr.frag" : "default.frag";
+	if (!pbr)
+		for (const LightingInfo& l : kLightings)
+			if (l.lighting == lighting)
+				frag = l.frag;
+	GLMaterial* mat = gls.AddMaterial(texFiles, shaders + (pbr ? "sk_truepbr.vert" : "default.vert"), shaders + frag, false,
+									  m->hasShader, pbr);
 	if (mat) {
 		m->material = mat;
 		gls.UpdateShaders(m);
@@ -171,6 +204,17 @@ void PreviewView::ShowShapes(const std::vector<std::vector<Vector3>>& verts) {
 		m->SmoothNormals(changed);
 	}
 	Refresh(false);
+}
+
+void PreviewView::SetLighting(Lighting newLighting) {
+	if (newLighting == lighting)
+		return;
+	lighting = newLighting;
+	if (!glReady || !meshesLoaded || !model || !gls.SetContext())
+		return;
+	for (const BodyModel::Shape& shape : model->Shapes())
+		AddShapeTextures(shape.name);
+	Render();
 }
 
 void PreviewView::SetCamera(const GLSurface::CameraState& camera) {

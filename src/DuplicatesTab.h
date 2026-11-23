@@ -2,6 +2,7 @@
 
 #include "Duplicates.h"
 #include "PresetScan.h"
+#include "PreviewView.h"
 
 #include <wx/panel.h>
 #include <wx/treelist.h>
@@ -12,6 +13,7 @@
 #include <vector>
 
 class BodyModel;
+class wxChoice;
 class PreviewView;
 class wxRadioBox;
 class wxSlider;
@@ -26,6 +28,9 @@ public:
 
 	void SetRows(const std::vector<PresetRow>* rows);
 	void SetModel(std::shared_ptr<const BodyModel> model);
+	// Preview lighting of both views (and the dropdown); onLightingChanged reports the user's pick.
+	void SetLighting(Lighting lighting);
+	std::function<void(Lighting)> onLightingChanged;
 	// Another folder: the how-close scale is measured again from the next results.
 	void ResetScale() { scaleMax = 0.0f; }
 	// New comparison results (or none while comparing: `busyText` says so).
@@ -79,4 +84,5 @@ private:
 	wxTreeListCtrl* tree = nullptr;
 	wxStaticText* viewLabels[2] = {nullptr, nullptr};
 	PreviewView* views[2] = {nullptr, nullptr};
+	wxChoice* lightingChoice = nullptr;
 };

@@ -34,7 +34,18 @@ PreviewTab::PreviewTab(wxWindow* parent)
 		categoryFilter->Append(c);
 	categoryFilter->Append(kNoCategory);
 	categoryFilter->SetSelection(0);
-	top->Add(categoryFilter, 0);
+	top->Add(categoryFilter, 0, wxRIGHT, 12);
+	top->Add(new wxStaticText(this, wxID_ANY, "Lighting:"), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
+	const wxString lightings[3] = {"BodySlide", "Tweaked", "Window"};
+	lightingChoice = new wxChoice(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, 3, lightings);
+	lightingChoice->SetSelection(0);
+	lightingChoice->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) {
+		const Lighting l = static_cast<Lighting>(lightingChoice->GetSelection());
+		SetLighting(l);
+		if (onLightingChanged)
+			onLightingChanged(l);
+	});
+	top->Add(lightingChoice, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 12);
 	sizer->Add(top, 0, wxEXPAND | wxALL, 6);
 
 	auto* splitter = new wxSplitterWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_LIVE_UPDATE);
@@ -200,4 +211,10 @@ std::vector<size_t> PreviewTab::SelectedRows() const {
 		if (static_cast<size_t>(item) < shown.size())
 			selected.push_back(shown[item]);
 	return selected;
+}
+
+void PreviewTab::SetLighting(Lighting lighting) {
+	lightingChoice->SetSelection(static_cast<int>(lighting));
+	for (PreviewView* v : views)
+		v->SetLighting(lighting);
 }

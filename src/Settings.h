@@ -43,6 +43,10 @@ public:
 	Thresholds SortThresholds() const;
 	void SetSortThresholds(const Thresholds& t);
 
+	// Preview lighting: "BodySlide" (default), "Tweaked" or "Window".
+	wxString PreviewLighting() const;
+	void SetPreviewLighting(const wxString& name);
+
 	// CSV log beside the exe.
 	wxString LogPath() const;
 

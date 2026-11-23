@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PresetScan.h"
+#include "PreviewView.h"
 
 #include <wx/panel.h>
 
@@ -28,6 +29,9 @@ public:
 	// at `fallbackPosition` when it's gone.
 	void RefreshList(long fallbackPosition = -1);
 	void SetModel(std::shared_ptr<const BodyModel> model);
+	// Preview lighting of both views (and the dropdown); onLightingChanged reports the user's pick.
+	void SetLighting(Lighting lighting);
+	std::function<void(Lighting)> onLightingChanged;
 
 	// Del on the list: the selected rows, whose files go to the Recycle Bin.
 	std::function<void(const std::vector<size_t>& rows)> onDelete;
@@ -54,4 +58,5 @@ private:
 	wxChoice* categoryFilter = nullptr;
 	wxListCtrl* list = nullptr;
 	PreviewView* views[2] = {nullptr, nullptr};
+	wxChoice* lightingChoice = nullptr;
 };

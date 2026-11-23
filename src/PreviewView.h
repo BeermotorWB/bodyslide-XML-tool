@@ -11,6 +11,12 @@
 
 class BodyModel;
 
+// Preview lighting (SPEC.md "Lighting"): BodySlide's own shader, a lightly tweaked copy of it, or that
+// copy lit by sunlight through a window.
+enum class Lighting { BodySlide, Tweaked, Window };
+Lighting LightingFromName(const wxString& name);
+const char* LightingName(Lighting lighting);
+
 // One 3D view of the body (SPEC.md "5. Preview & delete"), made from BodySlide's preview
 // (PreviewPanel / PreviewCanvas): BodySlide's GLSurface, lights, shaders, textures and mouse controls.
 class PreviewView : public wxGLCanvas {
@@ -26,6 +32,7 @@ public:
 
 	GLSurface::CameraState GetCamera() const { return gls.GetCamera(); }
 	void SetCamera(const GLSurface::CameraState& camera);
+	void SetLighting(Lighting lighting);
 
 	// Called after the user moved this view's camera, to move the other view along.
 	std::function<void(const GLSurface::CameraState&)> onCameraChanged;
@@ -51,5 +58,6 @@ private:
 	std::shared_ptr<const BodyModel> model;
 	bool meshesLoaded = false;
 	std::vector<std::vector<nifly::Vector3>> pendingVerts;
+	Lighting lighting = Lighting::BodySlide;
 	wxPoint lastMouse;
 };

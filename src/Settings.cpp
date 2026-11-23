@@ -107,6 +107,15 @@ void Settings::SetSortThresholds(const Thresholds& t) {
 	config->Flush();
 }
 
+wxString Settings::PreviewLighting() const {
+	const wxString value = Read("Lighting");
+	return value.empty() ? wxString("BodySlide") : value;
+}
+
+void Settings::SetPreviewLighting(const wxString& name) {
+	Write("Lighting", name);
+}
+
 wxString Settings::LogPath() const {
 	wxFileName log(wxStandardPaths::Get().GetExecutablePath());
 	log.SetName(log.GetName() + "-log");
