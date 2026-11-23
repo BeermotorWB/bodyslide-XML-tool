@@ -19,6 +19,7 @@ Personal tool, never distributed. Reuses BodySlide code (GPL-3.0).
 ## Game data
 
 - First run: file picker for the game executable (`SkyrimSE.exe`). Saved in the ini.
+  Changed later in **File → Settings** (game executable only for now), so the ini is never hand-edited.
 - All paths come from the `Data\` folder beside it. BodySlide folder: `Data\CalienteTools\BodySlide\`.
 - Everything under the game folder is **read only**. The tool never writes there.
 - If a required file is missing, show which file and where it looked.
@@ -32,6 +33,9 @@ Personal tool, never distributed. Reuses BodySlide code (GPL-3.0).
 - Default `CBBE 3BBB Body Amazing` if present, otherwise the first in the list.
   Remembered in the ini.
 - The selected set's base mesh and `.osd` morphs are used for both sorting and preview.
+  Only the set's biggest shape is measured (e.g. `3BA`, not `3BA_Anus` / `3BA_Vagina`).
+- Changing the body sorts every preset again and drops categories set by hand
+  (may be reversed in user-acceptance testing).
 
 ## Where it reads and writes
 
@@ -55,10 +59,17 @@ Personal tool, never distributed. Reuses BodySlide code (GPL-3.0).
 
 ## 2. Body type
 
-- Best guess from the `set` attribute (e.g. contains `UUNP` / `BHUNP` / `UNP` → UNP family,
-  `UBE` → UBE, `CBBE` / `3BA` / `3BBB` → CBBE). Anything else → **Unknown**.
+- Best guess from the `set` attribute, ignoring capitals; first match wins:
+  1. contains `CBBE` or `3BA` → CBBE. Covers sets with other bodies' parts grafted on, e.g.
+     `CBBE 3BBB Body Amazing UBE Anus`, `(multi) SE 3BBB Amazing (3BA Body+BHUNP+TBD)`.
+  2. contains `UNP` (`UUNP`, `BHUNP`) → UNP. `BHUNP 3BBB` (the first BHUNP release's name) is UNP.
+  3. contains `UBE` → UBE.
+  4. contains `3BBB` → CBBE.
+  5. anything else → **Unknown** (usually an outfit name, saved with an outfit picked in BodySlide).
 - Shown as a label only. Only CBBE-family presets are sorted and renamed.
   Non-CBBE and Unknown presets are left untouched until the user fixes them and rescans.
+  The Details column says why, e.g. `set "7SeasBlouse" isn't a body name`, `UNP body, not sorted`.
+- A `<Preset>` with a missing or blank `name` is its own **Invalid** row ("preset has no name").
 
 ## 3. Sort
 
@@ -66,8 +77,10 @@ Stock categories only in this version; thresholds not exposed in the UI.
 
 Each preset is built on the target body exactly as BodySlide builds it
 (`vertex += diff * value`, `invert` → `1 - value`, missing sliders take the set default
-for that weight, zap and UV sliders don't move shape). The weight-0 and weight-100 bodies
-are measured separately and averaged.
+for that weight, zap and UV sliders don't move shape; toggle and clamp sliders as BodySlide).
+The weight-0 and weight-100 bodies are measured separately; each weight's girths are rounded
+to 0.01 and muscle to 0.001, then averaged (as the old app).
+Sorting runs by itself after Open and Rescan, on all cores, with progress in the status bar.
 
 Measurements (tape-measure girth = convex-hull perimeter of a horizontal cross-section):
 bust, waist, hips, thigh, arm. Muscle score from the 9 `Muscle*` sliders, weighted by morph
@@ -86,7 +99,11 @@ strength. Exact bands and rules carried over from the previous app's working cla
 | 8 | Hourglass | waist / hips ≤ 0.67 |
 | 9 | Natural | everything else |
 
-- Per-row category override (dropdown). The override wins over the classifier.
+- Category override in bulk (a per-row dropdown is too slow on ~900 rows): select rows
+  (Ctrl/Shift+click), right-click, pick a category; "Use the sorter's category" undoes it.
+  The override wins over the classifier and shows in blue. It survives Rescan while the
+  file and preset name stay the same; opening another folder starts fresh.
+- Click a column header to sort the list by it (again to reverse); blanks last.
 - Measurements stay internal; no measurement columns.
 
 ## 4. Rename
@@ -129,9 +146,12 @@ strength. Exact bands and rules carried over from the previous app's working cla
 
 ## Testing
 
+- Test data lives in `tests\` and is **never tracked in git** (`tests/` and `testdata/` are ignored).
 - **Set A (regression):** the old 390 presets plus the prototype's expected categories,
-  copied into `tests\`. Every category must match; girths must be within ±0.1.
-- **Set B (robustness):** a fresh dump from the user. Covers parse, Empty/Invalid,
+  in `tests\setA\`. Every CBBE preset's category must match; girths must be within ±0.1.
+  Unknown presets (outfit name in `set=`) are skipped. Run headless:
+  `bodyslide-XML-tool.exe --selftest <presets dir> --expected <csv> --report <file>`.
+- **Set B (robustness):** a fresh dump from the user, in `tests\setB\`. Covers parse, Empty/Invalid,
   body-type labels, split, rename, no crashes. The user judges its categories in preview.
 
 ## Later / to discuss
