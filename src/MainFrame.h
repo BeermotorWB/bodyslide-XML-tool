@@ -69,8 +69,11 @@ private:
 	void OnColumnClick(wxListEvent& event);
 	void OnListContextMenu(wxContextMenuEvent& event);
 	void OnListKeyDown(wxListEvent& event);
+	void OnListActivated(wxListEvent& event);
 	void OnRename(wxCommandEvent& event);
 	void OnSortRules(wxCommandEvent& event);
+	void OnFilter(wxCommandEvent& event);
+	bool MatchesFilter(const PresetRow& row) const;
 	void UpdateRenameButton();
 	void OnProgressTimer(wxTimerEvent& event);
 
@@ -79,6 +82,7 @@ private:
 	wxString folder;
 	std::vector<PresetRow> rows;
 	std::vector<size_t> order; // Display order: row index per list item
+	wxString filterText; // Lower case; empty shows every row
 	int sortColumn = -1;
 	bool sortAscending = true;
 
@@ -100,6 +104,7 @@ private:
 	wxButton* renameButton = nullptr;
 	wxButton* sortRulesButton = nullptr;
 	wxTextCtrl* projectText = nullptr;
+	wxTextCtrl* filterBox = nullptr;
 	wxStaticText* folderLabel = nullptr;
 	wxChoice* bodyChoice = nullptr;
 	PreviewTab* preview = nullptr;

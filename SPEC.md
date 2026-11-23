@@ -49,6 +49,10 @@ Personal tool, never distributed. Reuses BodySlide code (GPL-3.0).
 ## 1. Open
 
 - Folder picker (last folder remembered). Parse every `.xml` in it.
+- Double-click a row on the Presets list (or Enter): its file opens in the program Windows uses for `.xml` files.
+- **Filter:** box above the Presets list: shows only rows whose preset name or file name contains the text
+  (capitals ignored), applied on Enter (empty + Enter shows all). It only hides rows in that list; Rename,
+  Sort rules and the Preview and Duplicates tabs still use every row. The status bar says `filter: N of M rows shown`.
 - **Valid** = what BodySlide accepts (`PresetCollection::LoadPresetFile`): parses as XML,
   root `<SliderPresets>`, at least one `<Preset>` with a `name` attribute.
   `<SetSlider>` needs `name` and `size`; `value` / 100; `size` = `small` | `big` | `both`.

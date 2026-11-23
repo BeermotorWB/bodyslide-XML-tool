@@ -92,7 +92,12 @@ MainFrame::MainFrame()
 	renameRow->Add(renameButton, 0, wxRIGHT, 18);
 	sortRulesButton = new wxButton(left, wxID_ANY, "Sort rules...");
 	sortRulesButton->Disable();
-	renameRow->Add(sortRulesButton, 0);
+	renameRow->Add(sortRulesButton, 0, wxRIGHT, 18);
+	renameRow->Add(new wxStaticText(left, wxID_ANY, "Filter:"), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
+	filterBox = new wxTextCtrl(left, wxID_ANY, wxEmptyString, wxDefaultPosition, wxSize(240, -1), wxTE_PROCESS_ENTER);
+	filterBox->SetHint("Preset or file name, then Enter");
+	filterBox->Bind(wxEVT_TEXT_ENTER, &MainFrame::OnFilter, this);
+	renameRow->Add(filterBox, 0);
 	leftSizer->Add(renameRow, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 6);
 
 	presetList = new VirtualList(left);
@@ -161,6 +166,7 @@ MainFrame::MainFrame()
 	bodyChoice->Bind(wxEVT_CHOICE, &MainFrame::OnBodyChanged, this);
 	preview->BodyChoice()->Bind(wxEVT_CHOICE, &MainFrame::OnBodyChanged, this);
 	presetList->Bind(wxEVT_LIST_KEY_DOWN, &MainFrame::OnListKeyDown, this);
+	presetList->Bind(wxEVT_LIST_ITEM_ACTIVATED, &MainFrame::OnListActivated, this);
 	presetList->Bind(wxEVT_LIST_COL_CLICK, &MainFrame::OnColumnClick, this);
 	presetList->Bind(wxEVT_CONTEXT_MENU, &MainFrame::OnListContextMenu, this);
 	renameButton->Bind(wxEVT_BUTTON, &MainFrame::OnRename, this);
@@ -448,6 +454,8 @@ void MainFrame::UpdateSummary() {
 		text += wxString::Format("  |  Sorting %zu / %zu...", sortDone.load(), sortTotal);
 	else if (sorted > 0)
 		text += wxString::Format("  |  %d sorted, %d set by you", sorted, byUser);
+	if (!filterText.empty())
+		text += wxString::Format("  |  filter: %zu of %zu rows shown", order.size(), rows.size());
 	SetStatusText(text, StatusSummary);
 }
 
@@ -463,10 +471,29 @@ wxString MainFrame::ColumnText(const PresetRow& row, int column) const {
 	}
 }
 
+// Filter box: the preset name or the file name contains the text, capitals ignored.
+bool MainFrame::MatchesFilter(const PresetRow& row) const {
+	return filterText.empty() || row.presetName.Lower().Contains(filterText) || row.fileName.Lower().Contains(filterText);
+}
+
+// Applied on Enter only. It hides rows from this list; Rename, Sort rules and the other tabs still see every row.
+void MainFrame::OnFilter(wxCommandEvent&) {
+	const wxString text = filterBox->GetValue().Strip(wxString::both).Lower();
+	if (text == filterText)
+		return;
+	const std::vector<size_t> keep = SelectedRows();
+	filterText = text;
+	SortOrder();
+	RefreshPresetList(keep);
+	UpdateSummary();
+}
+
 // Display order by the clicked column; blanks always last, ties keep file order.
 void MainFrame::SortOrder() {
-	order.resize(rows.size());
-	std::iota(order.begin(), order.end(), size_t(0));
+	order.clear();
+	for (size_t i = 0; i < rows.size(); i++)
+		if (MatchesFilter(rows[i]))
+			order.push_back(i);
 	if (sortColumn < 0)
 		return;
 	std::stable_sort(order.begin(), order.end(), [this](size_t a, size_t b) {
@@ -637,6 +664,16 @@ void MainFrame::SetBodyOf(const std::vector<size_t>& unknown, const std::string&
 		wxMessageBox(text, "Set body", wxOK | wxICON_WARNING, this);
 	}
 	Scan();
+}
+
+// Double-click (or Enter): the row's file opens in the program Windows uses for .xml files.
+void MainFrame::OnListActivated(wxListEvent& event) {
+	const long item = event.GetIndex();
+	if (folder.empty() || item < 0 || static_cast<size_t>(item) >= order.size())
+		return;
+	const wxString path = wxFileName(folder, rows[order[item]].fileName).GetFullPath();
+	if (!wxLaunchDefaultApplication(path))
+		wxMessageBox("No program could open:\n" + path, "bodyslide-XML-tool", wxOK | wxICON_WARNING, this);
 }
 
 void MainFrame::OnListKeyDown(wxListEvent& event) {
