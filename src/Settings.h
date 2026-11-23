@@ -1,0 +1,31 @@
+#pragma once
+
+#include <wx/string.h>
+
+#include <memory>
+
+class wxFileConfig;
+
+// The tool's settings, in an ini beside its exe (SPEC.md "Technical").
+class Settings {
+public:
+	Settings();
+	~Settings();
+
+	wxString IniPath() const { return iniPath; }
+
+	// The game executable the user picked (e.g. SkyrimSE.exe).
+	wxString GamePath() const;
+	void SetGamePath(const wxString& path);
+
+	// The preset folder opened last.
+	wxString LastFolder() const;
+	void SetLastFolder(const wxString& folder);
+
+private:
+	wxString Read(const wxString& key) const;
+	void Write(const wxString& key, const wxString& value);
+
+	wxString iniPath;
+	std::unique_ptr<wxFileConfig> config;
+};
