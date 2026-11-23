@@ -63,6 +63,50 @@ void Settings::SetAppearance(const wxString& appearance) {
 	Write("Appearance", appearance);
 }
 
+namespace {
+// ini key and field of each sort rule number
+struct ThresholdKey {
+	const char* key;
+	double Thresholds::*field;
+};
+const ThresholdKey kThresholdKeys[] = {
+	{"Sort/Muscle", &Thresholds::muscle},
+	{"Sort/ThickWaistRatio", &Thresholds::thickWaistRatio},
+	{"Sort/PetiteBust", &Thresholds::petiteBust},
+	{"Sort/PetiteHips", &Thresholds::petiteHips},
+	{"Sort/PetiteThigh", &Thresholds::petiteThigh},
+	{"Sort/SlimBust", &Thresholds::slimBust},
+	{"Sort/SlimHips", &Thresholds::slimHips},
+	{"Sort/SlimWaist", &Thresholds::slimWaist},
+	{"Sort/BuxomBustOverHips", &Thresholds::buxomBustOverHips},
+	{"Sort/PearHipsOverBust", &Thresholds::pearHipsOverBust},
+	{"Sort/VoluptuousBust", &Thresholds::voluptuousBust},
+	{"Sort/VoluptuousHips", &Thresholds::voluptuousHips},
+	{"Sort/HourglassWaistHips", &Thresholds::hourglassWaistHips},
+};
+} // namespace
+
+Thresholds Settings::SortThresholds() const {
+	Thresholds t;
+	for (const ThresholdKey& k : kThresholdKeys) {
+		double value = 0.0;
+		if (config->Read(k.key, &value))
+			t.*k.field = value;
+	}
+	return t;
+}
+
+void Settings::SetSortThresholds(const Thresholds& t) {
+	const Thresholds stock;
+	for (const ThresholdKey& k : kThresholdKeys) {
+		if (t.*k.field == stock.*k.field)
+			config->DeleteEntry(k.key); // Stock values aren't stored, so a later change of stock applies
+		else
+			config->Write(k.key, t.*k.field);
+	}
+	config->Flush();
+}
+
 wxString Settings::LogPath() const {
 	wxFileName log(wxStandardPaths::Get().GetExecutablePath());
 	log.SetName(log.GetName() + "-log");

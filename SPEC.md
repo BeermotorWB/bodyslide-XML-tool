@@ -83,7 +83,7 @@ Personal tool, never distributed. Reuses BodySlide code (GPL-3.0).
 
 ## 3. Sort
 
-Stock categories only in this version; thresholds not exposed in the UI.
+Stock categories (names and rule order fixed). The rule numbers can be changed in **Sort rules...** (below).
 
 Each preset is built on the target body exactly as BodySlide builds it
 (`vertex += diff * value`, `invert` → `1 - value`, missing sliders take the set default
@@ -114,7 +114,13 @@ strength. Exact bands and rules carried over from the previous app's working cla
   The override wins over the classifier and shows in blue. It survives Rescan while the
   file and preset name stay the same; opening another folder starts fresh.
 - Click a column header to sort the list by it (again to reverse); blanks last.
-- Measurements stay internal; no measurement columns.
+- Measurements stay off the main lists; no measurement columns there.
+- **Sort rules...** button (Presets tab, enabled once sorted): a dialog with the 9 rules in their fixed
+  order and only their numbers editable; a count per category (`22 -> 31` while editing); every sorted
+  CBBE preset with its bust, waist, hips, thigh, arm and muscle values and its category now and with the
+  edited numbers (changes marked); the preset selected on the Presets tab shown first. **Reset to stock**
+  restores the table above. OK saves the numbers in the ini (stock values aren't stored) and works the
+  categories out again from the stored measurements, without rebuilding; categories set by hand stay.
 
 ## 4. Rename
 
@@ -223,4 +229,3 @@ almost-identical "big boobs with giant ass" presets) and culling them by hand.
 ## Later / to discuss
 
 - Better lighting and shading in the preview (post-MVP milestone).
-- Exposing sort thresholds in the UI.

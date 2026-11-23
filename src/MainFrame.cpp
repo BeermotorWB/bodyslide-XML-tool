@@ -8,6 +8,7 @@
 #include "Rename.h"
 #include "RenameDialog.h"
 #include "SettingsDialog.h"
+#include "SortRulesDialog.h"
 #include "Theme.h"
 
 #include <wx/button.h>
@@ -87,7 +88,10 @@ MainFrame::MainFrame()
 	renameRow->Add(projectText, 0, wxRIGHT, 6);
 	renameButton = new wxButton(left, wxID_ANY, "Rename...");
 	renameButton->Disable();
-	renameRow->Add(renameButton, 0);
+	renameRow->Add(renameButton, 0, wxRIGHT, 18);
+	sortRulesButton = new wxButton(left, wxID_ANY, "Sort rules...");
+	sortRulesButton->Disable();
+	renameRow->Add(sortRulesButton, 0);
 	leftSizer->Add(renameRow, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 6);
 
 	presetList = new wxListCtrl(left, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxLC_REPORT);
@@ -137,6 +141,7 @@ MainFrame::MainFrame()
 	presetList->Bind(wxEVT_LIST_COL_CLICK, &MainFrame::OnColumnClick, this);
 	presetList->Bind(wxEVT_CONTEXT_MENU, &MainFrame::OnListContextMenu, this);
 	renameButton->Bind(wxEVT_BUTTON, &MainFrame::OnRename, this);
+	sortRulesButton->Bind(wxEVT_BUTTON, &MainFrame::OnSortRules, this);
 
 	// After the window is up, so the picker opens over it.
 	CallAfter(&MainFrame::CheckGame);
@@ -292,6 +297,7 @@ void MainFrame::StartSort() {
 	size_t total = 0;
 	for (PresetRow& row : rows) {
 		row.sorterCategory.clear();
+		row.measurements = PresetRow::Measurements();
 		if (!row.categorySetByUser)
 			row.category.clear();
 		if (IsSortable(row))
@@ -312,8 +318,8 @@ void MainFrame::StartSort() {
 	progressTimer.Start(200);
 	UpdateSummary();
 
-	sortThread = std::thread([this, generation, rowsCopy = rows, useModel = model]() {
-		std::vector<SortResult> results = SortRows(*useModel, rowsCopy, sortDone, sortCancel);
+	sortThread = std::thread([this, generation, rowsCopy = rows, useModel = model, thresholds = settings.SortThresholds()]() {
+		std::vector<SortResult> results = SortRows(*useModel, rowsCopy, sortDone, sortCancel, thresholds);
 		if (sortCancel)
 			return;
 		CallAfter([this, generation, results]() { OnSortDone(generation, results); });
@@ -341,6 +347,8 @@ void MainFrame::OnSortDone(int generation, std::vector<SortResult> results) {
 		rows[i].sorterCategory = results[i].category;
 		if (!rows[i].categorySetByUser)
 			rows[i].category = rows[i].sorterCategory;
+		const BodyFeatures& f = results[i].features;
+		rows[i].measurements = {true, f.bust, f.waist, f.hips, f.thigh, f.arm, f.muscle};
 	}
 	if (sortColumn == ColCategory)
 		SortOrder();
@@ -726,6 +734,42 @@ void MainFrame::OnDuplicatesDone(int generation, std::shared_ptr<const Duplicate
 void MainFrame::UpdateRenameButton() {
 	if (renameButton)
 		renameButton->Enable(!folder.empty() && !rows.empty() && !sorting);
+	if (sortRulesButton) {
+		bool measured = false;
+		for (const PresetRow& row : rows)
+			measured |= row.measurements.measured;
+		sortRulesButton->Enable(measured && !sorting);
+	}
+}
+
+// SPEC.md "3. Sort": edit the rule numbers. Categories are worked out again from the stored
+// measurements (no rebuilding); categories set by hand stay.
+void MainFrame::OnSortRules(wxCommandEvent&) {
+	if (sorting)
+		return;
+	const std::vector<size_t> selected = SelectedRows();
+	SortRulesDialog dlg(this, rows, settings.SortThresholds(), selected.empty() ? -1 : static_cast<long>(selected.front()));
+	if (dlg.ShowModal() != wxID_OK)
+		return;
+	const Thresholds t = dlg.GetThresholds();
+	settings.SetSortThresholds(t);
+	for (PresetRow& row : rows) {
+		if (!row.measurements.measured)
+			continue;
+		BodyFeatures f;
+		f.bust = row.measurements.bust;
+		f.waist = row.measurements.waist;
+		f.hips = row.measurements.hips;
+		f.thigh = row.measurements.thigh;
+		f.arm = row.measurements.arm;
+		f.muscle = row.measurements.muscle;
+		row.sorterCategory = Categorize(f, t);
+		if (!row.categorySetByUser)
+			row.category = row.sorterCategory;
+	}
+	if (sortColumn == ColCategory)
+		SortOrder();
+	FillList();
 }
 
 // SPEC.md "4. Rename": dry run first, then one Rename button; rescans afterwards.

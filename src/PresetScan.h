@@ -33,6 +33,12 @@ struct PresetRow {
 	wxString category;		  // Shown category; empty when the row isn't sorted
 	wxString sorterCategory;  // What the sorter said
 	bool categorySetByUser = false; // Category picked by hand, wins over the sorter
+
+	// What the sorter measured (weight 0 and 100 averaged), for the Sort rules dialog.
+	struct Measurements {
+		bool measured = false;
+		double bust = 0, waist = 0, hips = 0, thigh = 0, arm = 0, muscle = 0;
+	} measurements;
 };
 
 // Best guess from a preset's set attribute, ignoring capitals.

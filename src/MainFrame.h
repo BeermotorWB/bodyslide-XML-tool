@@ -66,6 +66,7 @@ private:
 	void OnListContextMenu(wxContextMenuEvent& event);
 	void OnListKeyDown(wxListEvent& event);
 	void OnRename(wxCommandEvent& event);
+	void OnSortRules(wxCommandEvent& event);
 	void UpdateRenameButton();
 	void OnProgressTimer(wxTimerEvent& event);
 
@@ -92,6 +93,7 @@ private:
 	wxListCtrl* presetList = nullptr;
 	wxButton* rescanButton = nullptr;
 	wxButton* renameButton = nullptr;
+	wxButton* sortRulesButton = nullptr;
 	wxTextCtrl* projectText = nullptr;
 	wxStaticText* folderLabel = nullptr;
 	wxChoice* bodyChoice = nullptr;

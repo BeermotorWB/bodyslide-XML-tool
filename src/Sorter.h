@@ -21,4 +21,4 @@ struct SortResult {
 // Measures and categorizes every sortable row, on all cores. One result per row.
 // `done` counts finished rows; setting `cancel` stops early (results then incomplete).
 std::vector<SortResult> SortRows(const BodyModel& model, const std::vector<PresetRow>& rows, std::atomic<size_t>& done,
-								 const std::atomic<bool>& cancel);
+								 const std::atomic<bool>& cancel, const Thresholds& thresholds = Thresholds());

@@ -45,6 +45,7 @@ add_executable(bodyslide-XML-tool WIN32
 	src/SelfTest.cpp
 	src/Settings.cpp
 	src/SettingsDialog.cpp
+	src/SortRulesDialog.cpp
 	src/Sorter.cpp
 	src/Theme.cpp
 	src/app.rc

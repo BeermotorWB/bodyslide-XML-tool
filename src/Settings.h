@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Classify.h"
+
 #include <wx/string.h>
 
 #include <memory>
@@ -36,6 +38,10 @@ public:
 	// Light / dark look like BodySlide's: "System", "Light" or "Dark" (default Dark); applies at the next start.
 	wxString Appearance() const;
 	void SetAppearance(const wxString& appearance);
+
+	// Sort rule numbers (SPEC.md "3. Sort"); stock values when not set.
+	Thresholds SortThresholds() const;
+	void SetSortThresholds(const Thresholds& t);
 
 	// CSV log beside the exe.
 	wxString LogPath() const;

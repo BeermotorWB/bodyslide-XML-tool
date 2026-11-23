@@ -8,7 +8,7 @@ bool IsSortable(const PresetRow& row) {
 }
 
 std::vector<SortResult> SortRows(const BodyModel& model, const std::vector<PresetRow>& rows, std::atomic<size_t>& done,
-								 const std::atomic<bool>& cancel) {
+								 const std::atomic<bool>& cancel, const Thresholds& thresholds) {
 	std::vector<size_t> which;
 	for (size_t i = 0; i < rows.size(); i++)
 		if (IsSortable(rows[i]))
@@ -21,7 +21,7 @@ std::vector<SortResult> SortRows(const BodyModel& model, const std::vector<Prese
 			const PresetRow& row = rows[which[i]];
 			SortResult& r = results[which[i]];
 			r.features = MeasurePreset(model, row.small, row.big);
-			r.category = Categorize(r.features);
+			r.category = Categorize(r.features, thresholds);
 			r.measured = true;
 			++done;
 		}
