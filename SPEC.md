@@ -177,13 +177,17 @@ almost-identical "big boobs with giant ass" presets) and culling them by hand.
   vertices), weight 0 and 100 averaged, in game units. Runs on all cores after each sort; cleared and
   run again after Rescan, delete or a body change.
 - **How close** slider from "copies" to "look-alikes"; groups update while dragging. Its range is the
-  closest 2% of all pairs; default 10% of that range.
+  closest 2% of all pairs; default 10% of that range. The range stays the same after deletes and
+  rescans; it's measured again only for another folder or body.
 - A group only holds presets that are all within the limit of each other (no chaining).
-- Groups biggest first; members in file order. Columns: Group, Preset, Category, Gap (distance to the
-  group's first preset).
-- Two views side by side: the clicked preset (left) and its group's first preset (right), at the
-  weight picked with the Weight 0 / Weight 100 switch; cameras move together.
-- `Del` and right-click as on the other tabs.
+- A **tree**: a row per group (`Group 3 - 4 presets, up to 0.12 apart`), its presets under it
+  (columns Category, Gap = distance to the group's first preset). All groups start open; folded groups
+  stay folded while they exist. Groups in file order of their first preset (a group keeps its place
+  when it shrinks); members in file order.
+- Two views side by side: the clicked preset (left) and its group's first preset (right); clicking a
+  group row shows its first two presets. Weight 0 / Weight 100 switch; cameras move together.
+- `Del` and right-click as on the other tabs, on the selected presets only (group rows are ignored).
+  After a delete the preset that came after the deleted one is selected.
 
 ## Appearance
 
@@ -218,7 +222,5 @@ almost-identical "big boobs with giant ass" presets) and culling them by hand.
 
 ## Later / to discuss
 
-- Duplicates tab as a collapsible tree (next). If the tree doesn't work out, go back to the flat list
-  and make the dark-mode group shading a brighter blue.
 - Better lighting and shading in the preview (post-MVP milestone).
 - Exposing sort thresholds in the UI.

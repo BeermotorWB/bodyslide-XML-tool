@@ -27,7 +27,6 @@ struct DuplicateData {
 DuplicateData FindDuplicates(const BodyModel& model, const std::vector<PresetRow>& rows, std::atomic<size_t>& done,
 							 const std::atomic<bool>& cancel);
 
-// Groups of presets that are within `maxDistance` of each other, chained (a pair close enough joins
-// their groups). Groups of 2 or more, biggest first; members are indices into DuplicateData::rows,
-// in file order.
+// Groups of presets that are all within `maxDistance` of each other (closest pairs first; no chaining). Groups of 2 or more, in file order of their first preset; members are indices into
+// DuplicateData::rows, in file order.
 std::vector<std::vector<size_t>> GroupDuplicates(const DuplicateData& data, float maxDistance);

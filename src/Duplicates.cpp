@@ -149,6 +149,7 @@ std::vector<std::vector<size_t>> GroupDuplicates(const DuplicateData& data, floa
 			std::sort(m.begin(), m.end()); // File order
 			groups.push_back(std::move(m));
 		}
-	std::stable_sort(groups.begin(), groups.end(), [](const auto& a, const auto& b) { return a.size() > b.size(); });
+	// In file order of each group's first preset, so a group keeps its place when it shrinks.
+	std::sort(groups.begin(), groups.end(), [](const auto& a, const auto& b) { return a[0] < b[0]; });
 	return groups;
 }

@@ -221,6 +221,7 @@ void MainFrame::OpenFolder() {
 	GetMenuBar()->Enable(wxID_REFRESH, true);
 	StopSort();
 	rows.clear(); // Another folder: nothing carries over
+	duplicates->ResetScale();
 	Scan();
 }
 
