@@ -29,6 +29,13 @@ public:
 	// Data\CalienteTools\BodySlide beside the game executable; empty without a game.
 	wxString BodySlideDir() const;
 
+	// Rename's project name (SPEC.md "4. Rename").
+	wxString ProjectName() const;
+	void SetProjectName(const wxString& name);
+
+	// CSV log beside the exe.
+	wxString LogPath() const;
+
 private:
 	wxString Read(const wxString& key) const;
 	void Write(const wxString& key, const wxString& value);

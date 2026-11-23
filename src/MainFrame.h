@@ -18,6 +18,7 @@ class wxChoice;
 class wxListCtrl;
 class wxListEvent;
 class wxStaticText;
+class wxTextCtrl;
 
 // Main window: preset list on the left, body selector and the two preview views on the right.
 // Milestone 2: picks the game and body, opens a preset folder, lists and sorts its presets.
@@ -53,6 +54,8 @@ private:
 	void OnBodyChanged(wxCommandEvent& event);
 	void OnColumnClick(wxListEvent& event);
 	void OnListContextMenu(wxContextMenuEvent& event);
+	void OnRename(wxCommandEvent& event);
+	void UpdateRenameButton();
 	void OnProgressTimer(wxTimerEvent& event);
 
 	Settings settings;
@@ -76,6 +79,8 @@ private:
 
 	wxListCtrl* presetList = nullptr;
 	wxButton* rescanButton = nullptr;
+	wxButton* renameButton = nullptr;
+	wxTextCtrl* projectText = nullptr;
 	wxStaticText* folderLabel = nullptr;
 	wxChoice* bodyChoice = nullptr;
 };

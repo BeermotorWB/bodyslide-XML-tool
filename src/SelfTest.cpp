@@ -2,6 +2,7 @@
 
 #include "BodyModel.h"
 #include "PresetScan.h"
+#include "Rename.h"
 #include "Settings.h"
 #include "Sorter.h"
 
@@ -199,4 +200,63 @@ bool RunSelfTest(const std::string& presetsDir, const std::string& expectedCsv, 
 	rep.str("");
 	rep << head.str() << details;
 	return finish();
+}
+
+bool RunRenameTest(const std::string& presetsDir, const std::string& project, const std::string& logPath,
+				   const std::string& reportPath) {
+	std::ostringstream rep;
+	auto finish = [&](bool ok) {
+		std::ofstream out(std::filesystem::u8path(reportPath), std::ios::binary);
+		out << (ok ? "DONE\n" : "FAIL\n") << rep.str();
+		return ok;
+	};
+
+	Settings settings;
+	const std::string bodySlideDir{settings.BodySlideDir().ToUTF8()};
+	const BodyEntry* body = nullptr;
+	const auto bodies = FindBodies(bodySlideDir);
+	for (const auto& b : bodies)
+		if (b.setName == "CBBE 3BBB Body Amazing")
+			body = &b;
+	std::string error;
+	BodyModel model;
+	if (!body || !model.Load(bodySlideDir, *body, error)) {
+		rep << "body: " << error << "\n";
+		return finish(false);
+	}
+
+	const wxString folder = wxString::FromUTF8(presetsDir);
+	auto rows = ScanFolder(folder, std::filesystem::u8path(logPath).wstring());
+	std::atomic<size_t> done{0};
+	std::atomic<bool> cancel{false};
+	const auto results = SortRows(model, rows, done, cancel);
+	for (size_t i = 0; i < rows.size(); i++)
+		if (results[i].measured)
+			rows[i].category = rows[i].sorterCategory = results[i].category;
+
+	rep << "== scan\n";
+	for (const auto& r : rows)
+		rep << StatusLabel(r.status) << " | " << r.fileName.ToUTF8().data() << " | " << r.presetName.ToUTF8().data() << " | "
+			<< BodyTypeLabel(r.bodyType) << " | " << r.category.ToUTF8().data() << " | " << r.details.ToUTF8().data() << "\n";
+
+	const RenamePlan plan = PlanRename(folder, rows, wxString::FromUTF8(project));
+	rep << "== plan: " << plan.filesToChange << " files, " << plan.items.size() << " items\n";
+	for (const auto& p : plan.problems)
+		rep << "PROBLEM " << p.ToUTF8().data() << "\n";
+	for (const auto& it : plan.items)
+		rep << RenameActionLabel(it.action) << " | " << it.oldFile.ToUTF8().data() << " | " << it.presetName.ToUTF8().data()
+			<< " | " << it.newFile.ToUTF8().data() << "\n";
+	if (!plan.problems.empty())
+		return finish(false);
+
+	const RenameOutcome outcome = ApplyRename(folder, plan, rows, std::filesystem::u8path(logPath).wstring());
+	rep << "== outcome: written " << outcome.filesWritten << ", recycled " << outcome.filesRecycled << ", errors "
+		<< outcome.errors.size() << "\n";
+	for (const auto& e : outcome.errors)
+		rep << "ERROR " << e.ToUTF8().data() << "\n";
+
+	rep << "== rescan\n";
+	for (const auto& r : ScanFolder(folder))
+		rep << StatusLabel(r.status) << " | " << r.fileName.ToUTF8().data() << " | " << r.presetName.ToUTF8().data() << "\n";
+	return finish(outcome.errors.empty());
 }

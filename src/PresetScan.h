@@ -8,7 +8,8 @@
 
 // Open step (SPEC.md "1. Open" and "2. Body type"): reads the preset .xml files of a folder.
 
-enum class PresetStatus { OK, Empty, Invalid };
+// MultiBody: a file holding CBBE and Unknown presets; left alone until the user fixes set= and rescans.
+enum class PresetStatus { OK, Empty, Invalid, MultiBody };
 
 // None: the row stands for a whole file that has no usable preset (Empty, or Invalid before any <Preset>).
 enum class BodyType { None, CBBE, UNP, UBE, Unknown };
@@ -16,6 +17,8 @@ enum class BodyType { None, CBBE, UNP, UBE, Unknown };
 // One row of the list: one <Preset> block, or the whole file when it has none to show.
 struct PresetRow {
 	wxString fileName; // File name only, without the folder
+	int presetIndex = -1; // Position of the <Preset> in the file; -1 for a whole-file row
+	int presetsInFile = 0;
 	wxString presetName;
 	wxString setName;
 	BodyType bodyType = BodyType::None;
@@ -39,7 +42,9 @@ const char* BodyTypeLabel(BodyType type);
 const char* StatusLabel(PresetStatus status);
 
 // Every .xml file in the folder (not subfolders), sorted by file name, presets in file order.
-std::vector<PresetRow> ScanFolder(const wxString& folder);
+// With `logPath`, a preset with a missing or blank name gets "Untitled Preset <8 hex digits>"
+// written into its file right away (SPEC.md "1. Open"), logged there. Without it nothing is written.
+std::vector<PresetRow> ScanFolder(const wxString& folder, const std::wstring& logPath = std::wstring());
 
 // The rows of one file.
-std::vector<PresetRow> ScanFile(const wxString& folder, const wxString& fileName);
+std::vector<PresetRow> ScanFile(const wxString& folder, const wxString& fileName, const std::wstring& logPath = std::wstring());

@@ -1,5 +1,6 @@
 #include "PresetScan.h"
 
+#include "PresetFile.h"
 #include "tinyxml2.h"
 
 #include <wx/dir.h>
@@ -11,6 +12,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <set>
 
 namespace {
 
@@ -93,20 +95,61 @@ const char* StatusLabel(PresetStatus status) {
 	switch (status) {
 		case PresetStatus::OK: return "OK";
 		case PresetStatus::Empty: return "Empty";
+		case PresetStatus::MultiBody: return "Multi Body";
 		default: return "Invalid";
 	}
 }
 
-std::vector<PresetRow> ScanFile(const wxString& folder, const wxString& fileName) {
-	std::vector<PresetRow> rows;
-	const std::filesystem::path path = wxFileName(folder, fileName).GetFullPath().ToStdWstring();
+// Gives every nameless preset of the file "Untitled Preset <8 hex digits>", written in place.
+// Byte-faithful: only the name value changes (or a name attribute is inserted after <Preset).
+static bool NameUntitledPresets(const std::wstring& path, std::string& data, const std::vector<size_t>& nameless,
+								std::vector<std::string>& newNames, std::string& error) {
+	std::vector<PresetBlock> blocks;
+	if (!FindPresetBlocks(data, blocks, error))
+		return false;
 
-	std::ifstream in(path, std::ios::binary);
-	if (!in) {
+	tinyxml2::XMLDocument doc;
+	doc.Parse(data.data(), data.size());
+	std::vector<std::string> names;
+	for (const tinyxml2::XMLElement* p = doc.FirstChildElement("SliderPresets")->FirstChildElement("Preset"); p;
+		 p = p->NextSiblingElement("Preset"))
+		names.push_back(p->Attribute("name") ? p->Attribute("name") : "");
+	if (blocks.size() != names.size()) {
+		error = "the <Preset> blocks can't be matched up safely";
+		return false;
+	}
+
+	std::string fixed = data;
+	newNames.clear();
+	// Last block first, so earlier offsets stay valid.
+	for (auto it = nameless.rbegin(); it != nameless.rend(); ++it) {
+		const std::string name = "Untitled Preset " + RandomHex8();
+		fixed = DataWithName(fixed, blocks[*it], name);
+		names[*it] = name;
+		newNames.insert(newNames.begin(), name);
+	}
+
+	if (!VerifyPresetData(fixed, names.size(), &names, error))
+		return false;
+	if (CountCR(fixed) != CountCR(data)) {
+		error = "line endings would change";
+		return false;
+	}
+	if (!WriteFileSafely(path, fixed, true, error))
+		return false;
+	data = std::move(fixed);
+	return true;
+}
+
+std::vector<PresetRow> ScanFile(const wxString& folder, const wxString& fileName, const std::wstring& logPath) {
+	std::vector<PresetRow> rows;
+	const std::wstring path = wxFileName(folder, fileName).GetFullPath().ToStdWstring();
+
+	std::string data;
+	if (!ReadFileBytes(path, data)) {
 		rows.push_back(FileRow(fileName, PresetStatus::Invalid, "can't open the file"));
 		return rows;
 	}
-	const std::string data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
 
 	// BodySlide empties preset files instead of deleting them.
 	if (data.empty()) {
@@ -134,10 +177,39 @@ std::vector<PresetRow> ScanFile(const wxString& folder, const wxString& fileName
 		return rows;
 	}
 
+	// Nameless presets get a name written in right away, so they can be looked at (SPEC.md "1. Open").
+	std::vector<size_t> nameless;
+	{
+		size_t index = 0;
+		for (const tinyxml2::XMLElement* p = root->FirstChildElement("Preset"); p; p = p->NextSiblingElement("Preset"), index++)
+			if (IsBlank(p->Attribute("name")))
+				nameless.push_back(index);
+	}
+	std::set<size_t> named;
+	wxString nameError;
+	if (!nameless.empty() && !logPath.empty()) {
+		std::vector<std::string> newNames;
+		std::string error;
+		if (NameUntitledPresets(path, data, nameless, newNames, error)) {
+			named.insert(nameless.begin(), nameless.end());
+			doc.Parse(data.data(), data.size());
+			root = doc.FirstChildElement("SliderPresets");
+			std::vector<LogEntry> log;
+			for (const std::string& n : newNames)
+				log.push_back({std::string(folder.ToUTF8()), std::string(fileName.ToUTF8()), "", std::string(fileName.ToUTF8()), "",
+							   false, "name: " + n});
+			AppendLog(logPath, log);
+		}
+		else
+			nameError = wxString::FromUTF8(error);
+	}
+
+	int index = 0;
 	for (const tinyxml2::XMLElement* preset = root->FirstChildElement("Preset"); preset;
-		 preset = preset->NextSiblingElement("Preset")) {
+		 preset = preset->NextSiblingElement("Preset"), index++) {
 		PresetRow row;
 		row.fileName = fileName;
+		row.presetIndex = index;
 		row.setName = FromFileText(preset->Attribute("set"));
 		row.bodyType = BodyTypeFromSet(preset->Attribute("set") ? preset->Attribute("set") : "");
 
@@ -145,11 +217,15 @@ std::vector<PresetRow> ScanFile(const wxString& folder, const wxString& fileName
 		if (IsBlank(name)) {
 			row.status = PresetStatus::Invalid;
 			row.details = "preset has no name";
+			if (!nameError.empty())
+				row.details += " (couldn't add one: " + nameError + ")";
 		}
 		else {
 			row.presetName = FromFileText(name);
 			// Why an OK preset won't be sorted (only CBBE presets are).
-			if (row.bodyType == BodyType::Unknown)
+			if (named.count(static_cast<size_t>(index)))
+				row.details = "had no name; the tool named it";
+			else if (row.bodyType == BodyType::Unknown)
 				row.details = row.setName.empty() ? wxString("no set= in the preset")
 												  : wxString::Format("set \"%s\" isn't a body name", row.setName);
 			else if (row.bodyType != BodyType::CBBE)
@@ -173,12 +249,30 @@ std::vector<PresetRow> ScanFile(const wxString& folder, const wxString& fileName
 		rows.push_back(row);
 	}
 
-	if (rows.empty())
+	if (rows.empty()) {
 		rows.push_back(FileRow(fileName, PresetStatus::Empty, "no <Preset> in the file"));
+		return rows;
+	}
+
+	for (PresetRow& row : rows)
+		row.presetsInFile = static_cast<int>(rows.size());
+
+	// CBBE mixed with Unknown: left alone until the user fixes set= (SPEC.md "4. Rename").
+	bool hasCBBE = false, hasUnknown = false;
+	for (const PresetRow& row : rows) {
+		hasCBBE |= row.status == PresetStatus::OK && row.bodyType == BodyType::CBBE;
+		hasUnknown |= row.status == PresetStatus::OK && row.bodyType == BodyType::Unknown;
+	}
+	if (hasCBBE && hasUnknown)
+		for (PresetRow& row : rows)
+			if (row.status == PresetStatus::OK) {
+				row.status = PresetStatus::MultiBody;
+				row.details = "file mixes CBBE and Unknown presets; fix set= and Rescan";
+			}
 	return rows;
 }
 
-std::vector<PresetRow> ScanFolder(const wxString& folder) {
+std::vector<PresetRow> ScanFolder(const wxString& folder, const std::wstring& logPath) {
 	std::vector<wxString> names;
 	wxDir dir(folder);
 	if (dir.IsOpened()) {
@@ -192,7 +286,7 @@ std::vector<PresetRow> ScanFolder(const wxString& folder) {
 
 	std::vector<PresetRow> rows;
 	for (const wxString& name : names) {
-		std::vector<PresetRow> fileRows = ScanFile(folder, name);
+		std::vector<PresetRow> fileRows = ScanFile(folder, name, logPath);
 		rows.insert(rows.end(), fileRows.begin(), fileRows.end());
 	}
 	return rows;

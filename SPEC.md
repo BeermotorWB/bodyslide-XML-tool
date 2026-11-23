@@ -42,7 +42,7 @@ Personal tool, never distributed. Reuses BodySlide code (GPL-3.0).
 | Location | Access |
 |---|---|
 | Game folder and everything under it | read only |
-| Preset folder picked by the user | read; written only by Rename and Recycle Bin deletes |
+| Preset folder picked by the user | read; written only by Rename, Recycle Bin deletes, and naming nameless presets at Open |
 | Beside the tool's exe | ini, log |
 
 ## 1. Open
@@ -56,6 +56,10 @@ Personal tool, never distributed. Reuses BodySlide code (GPL-3.0).
 - A file with several `<Preset>` blocks gives one row per block. Rename splits it
   into one file per preset, clones included.
 - **Rescan** button re-reads the folder, e.g. after fixing files in another app.
+- A `<Preset>` with a missing or blank `name` is never lost: when the file parses, the tool writes
+  `name="Untitled Preset <8 random hex digits>"` into it right away (byte-faithful, logged as `name`),
+  so it can be sorted, previewed and renamed like any other. Details says "had no name; the tool named it".
+  If that write fails, the row is **Invalid** with the reason.
 
 ## 2. Body type
 
@@ -69,7 +73,8 @@ Personal tool, never distributed. Reuses BodySlide code (GPL-3.0).
 - Shown as a label only. Only CBBE-family presets are sorted and renamed.
   Non-CBBE and Unknown presets are left untouched until the user fixes them and rescans.
   The Details column says why, e.g. `set "7SeasBlouse" isn't a body name`, `UNP body, not sorted`.
-- A `<Preset>` with a missing or blank `name` is its own **Invalid** row ("preset has no name").
+- **Multi Body** status: a file holding both CBBE and Unknown presets. Not sorted, left alone by
+  Rename until the user fixes `set=` and rescans (Unknown presets are never dropped unless the user says so).
 
 ## 3. Sort
 
@@ -108,20 +113,26 @@ strength. Exact bands and rules carried over from the previous app's working cla
 
 ## 4. Rename
 
-- Project name entered in the UI, remembered in the ini.
+- Project name box and **Rename…** button above the list; the name is remembered in the ini.
+  Rename is disabled while sorting runs.
 - New name: `<projectname> <category> <NNNN>.xml`, `NNNN` four digits.
 - Numbering continues after the highest existing number for that project name and
-  category in the folder. Files already named that way are counted and left as they are.
+  category in the folder, in old-file-name order (A→Z). Files already named that way
+  (capitals ignored) are counted and left as they are.
+- Only sorted CBBE presets are renamed. Files with an Empty, Invalid or Multi Body row are left alone.
 - The `<Preset name="...">` inside the file is changed to match the file name.
 - `set=` is never changed in this version.
-- Multi-preset files are split: one new file per preset; the original goes to the Recycle Bin.
+- Multi-preset files are split: one new file per CBBE preset; UNP / UBE presets in the same file
+  are dropped; the original goes to the Recycle Bin (so dropped presets stay recoverable).
+  If any step fails, the new files are taken back and the original stays.
 - Dry-run list first (old → new), then one **Rename** button.
 - Byte-faithful edits: only the `name` attribute changes. BOM and line endings stay as authored.
   Split files copy the original's header, BOM and line endings.
 - Collision check is case-insensitive. Verify every written file afterwards
   (well-formed, one `<Preset>`, name == file name).
-- Log beside the exe (CSV, appended): timestamp, folder, old file, old preset name, new file,
-  category, overridden, action (rename / split / delete).
+- Each file is re-read before writing; if it changed since the scan it's left alone.
+- Log beside the exe (`<exe name>-log.csv`, appended): timestamp, folder, old file, old preset name,
+  new file, category, overridden, action (name / rename / split / drop / recycle / delete).
 
 ## 5. Preview & delete
 
@@ -153,6 +164,8 @@ strength. Exact bands and rules carried over from the previous app's working cla
   `bodyslide-XML-tool.exe --selftest <presets dir> --expected <csv> --report <file>`.
 - **Set B (robustness):** a fresh dump from the user, in `tests\setB\`. Covers parse, Empty/Invalid,
   body-type labels, split, rename, no crashes. The user judges its categories in preview.
+  Rename runs headless on a **scratch copy** only:
+  `bodyslide-XML-tool.exe --renametest <dir> --project <name> --log <csv> --report <file>`.
 
 ## Later / to discuss
 

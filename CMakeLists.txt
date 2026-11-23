@@ -24,7 +24,10 @@ add_executable(bodyslide-XML-tool WIN32
 	src/Classify.cpp
 	src/MainFrame.cpp
 	src/Measure.cpp
+	src/PresetFile.cpp
 	src/PresetScan.cpp
+	src/Rename.cpp
+	src/RenameDialog.cpp
 	src/SelfTest.cpp
 	src/Settings.cpp
 	src/SettingsDialog.cpp

@@ -46,6 +46,21 @@ void Settings::SetBody(const wxString& setName) {
 	Write("Body", setName);
 }
 
+wxString Settings::ProjectName() const {
+	return Read("ProjectName");
+}
+
+void Settings::SetProjectName(const wxString& name) {
+	Write("ProjectName", name);
+}
+
+wxString Settings::LogPath() const {
+	wxFileName log(wxStandardPaths::Get().GetExecutablePath());
+	log.SetName(log.GetName() + "-log");
+	log.SetExt("csv");
+	return log.GetFullPath();
+}
+
 wxString Settings::BodySlideDir() const {
 	const wxString exe = GamePath();
 	if (exe.empty())

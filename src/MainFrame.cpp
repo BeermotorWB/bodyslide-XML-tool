@@ -1,5 +1,7 @@
 #include "MainFrame.h"
 
+#include "Rename.h"
+#include "RenameDialog.h"
 #include "SettingsDialog.h"
 
 #include <wx/button.h>
@@ -14,6 +16,7 @@
 #include <wx/sizer.h>
 #include <wx/splitter.h>
 #include <wx/stattext.h>
+#include <wx/textctrl.h>
 #include <wx/utils.h>
 
 #include <algorithm>
@@ -74,6 +77,15 @@ MainFrame::MainFrame()
 	folderRow->Add(folderLabel, 1, wxALIGN_CENTER_VERTICAL);
 	leftSizer->Add(folderRow, 0, wxEXPAND | wxALL, 6);
 
+	auto* renameRow = new wxBoxSizer(wxHORIZONTAL);
+	renameRow->Add(new wxStaticText(left, wxID_ANY, "Project name:"), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
+	projectText = new wxTextCtrl(left, wxID_ANY, settings.ProjectName(), wxDefaultPosition, wxSize(200, -1));
+	renameRow->Add(projectText, 0, wxRIGHT, 6);
+	renameButton = new wxButton(left, wxID_ANY, "Rename...");
+	renameButton->Disable();
+	renameRow->Add(renameButton, 0);
+	leftSizer->Add(renameRow, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 6);
+
 	presetList = new wxListCtrl(left, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxLC_REPORT);
 	presetList->AppendColumn("File", wxLIST_FORMAT_LEFT, 200);
 	presetList->AppendColumn("Preset", wxLIST_FORMAT_LEFT, 160);
@@ -116,6 +128,7 @@ MainFrame::MainFrame()
 	bodyChoice->Bind(wxEVT_CHOICE, &MainFrame::OnBodyChanged, this);
 	presetList->Bind(wxEVT_LIST_COL_CLICK, &MainFrame::OnColumnClick, this);
 	presetList->Bind(wxEVT_CONTEXT_MENU, &MainFrame::OnListContextMenu, this);
+	renameButton->Bind(wxEVT_BUTTON, &MainFrame::OnRename, this);
 
 	// After the window is up, so the picker opens over it.
 	CallAfter(&MainFrame::CheckGame);
@@ -204,7 +217,7 @@ void MainFrame::Scan() {
 			byUser[{row.fileName, row.presetName}] = row.category;
 	{
 		wxBusyCursor busy;
-		rows = ScanFolder(folder);
+		rows = ScanFolder(folder, settings.LogPath().ToStdWstring());
 	}
 	for (PresetRow& row : rows) {
 		auto it = byUser.find({row.fileName, row.presetName});
@@ -320,6 +333,8 @@ void MainFrame::UpdateRowItem(long item, const PresetRow& row) {
 		presetList->SetItem(item, col, ColumnText(row, col));
 	if (row.status == PresetStatus::Invalid)
 		presetList->SetItemTextColour(item, *wxRED);
+	else if (row.status == PresetStatus::MultiBody)
+		presetList->SetItemTextColour(item, wxColour(200, 100, 0));
 	else if (row.status == PresetStatus::Empty)
 		presetList->SetItemTextColour(item, wxColour(128, 128, 128));
 	else if (row.categorySetByUser)
@@ -329,18 +344,20 @@ void MainFrame::UpdateRowItem(long item, const PresetRow& row) {
 }
 
 void MainFrame::UpdateSummary() {
+	UpdateRenameButton();
 	if (rows.empty() && folder.empty()) {
 		SetStatusText("No folder open", 0);
 		return;
 	}
 	std::set<wxString> files;
-	int ok = 0, empty = 0, invalid = 0, sorted = 0, byUser = 0;
+	int ok = 0, empty = 0, invalid = 0, multi = 0, sorted = 0, byUser = 0;
 	for (const PresetRow& row : rows) {
 		files.insert(row.fileName);
 		switch (row.status) {
 			case PresetStatus::OK: ++ok; break;
 			case PresetStatus::Empty: ++empty; break;
 			case PresetStatus::Invalid: ++invalid; break;
+			case PresetStatus::MultiBody: ++multi; break;
 		}
 		if (!row.category.empty())
 			++sorted;
@@ -348,6 +365,8 @@ void MainFrame::UpdateSummary() {
 			++byUser;
 	}
 	wxString text = wxString::Format("%zu files: %d OK, %d Empty, %d Invalid", files.size(), ok, empty, invalid);
+	if (multi > 0)
+		text += wxString::Format(", %d Multi Body", multi);
 	if (sorting)
 		text += wxString::Format("  |  Sorting %zu / %zu...", sortDone.load(), sortTotal);
 	else if (sorted > 0)
@@ -479,4 +498,37 @@ void MainFrame::OnListContextMenu(wxContextMenuEvent&) {
 
 void MainFrame::OnProgressTimer(wxTimerEvent&) {
 	UpdateSummary();
+}
+
+void MainFrame::UpdateRenameButton() {
+	if (renameButton)
+		renameButton->Enable(!folder.empty() && !rows.empty() && !sorting);
+}
+
+// SPEC.md "4. Rename": dry run first, then one Rename button; rescans afterwards.
+void MainFrame::OnRename(wxCommandEvent&) {
+	if (folder.empty() || sorting)
+		return;
+	settings.SetProjectName(projectText->GetValue().Strip(wxString::both));
+
+	const RenamePlan plan = PlanRename(folder, rows, projectText->GetValue());
+	RenameDialog dlg(this, plan);
+	if (dlg.ShowModal() != wxID_OK)
+		return;
+
+	RenameOutcome outcome;
+	{
+		wxBusyCursor busy;
+		outcome = ApplyRename(folder, plan, rows, settings.LogPath().ToStdWstring());
+	}
+
+	wxString text = wxString::Format("%d files written, %d originals sent to the Recycle Bin.", outcome.filesWritten,
+									 outcome.filesRecycled);
+	if (!outcome.errors.empty()) {
+		text += wxString::Format("\n\n%zu files were left as they were:", outcome.errors.size());
+		for (const wxString& e : outcome.errors)
+			text += "\n- " + e;
+	}
+	wxMessageBox(text, "Rename", wxOK | (outcome.errors.empty() ? wxICON_INFORMATION : wxICON_WARNING), this);
+	Scan();
 }
