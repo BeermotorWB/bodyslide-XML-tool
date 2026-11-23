@@ -4,3 +4,4 @@ out/
 *.user
 tests/
 testdata/
+testdataforrename/

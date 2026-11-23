@@ -1,0 +1,185 @@
+#include "PreviewTab.h"
+
+#include "BodyModel.h"
+#include "Classify.h"
+#include "GameSetup.h"
+#include "PreviewView.h"
+
+#include <wx/choice.h>
+#include <wx/listctrl.h>
+#include <wx/sizer.h>
+#include <wx/splitter.h>
+#include <wx/stattext.h>
+
+#include <set>
+
+namespace {
+const char* const kAllCategories = "All categories";
+const char* const kNoCategory = "No category";
+} // namespace
+
+PreviewTab::PreviewTab(wxWindow* parent)
+	: wxPanel(parent) {
+	auto* sizer = new wxBoxSizer(wxVERTICAL);
+
+	auto* top = new wxBoxSizer(wxHORIZONTAL);
+	top->Add(new wxStaticText(this, wxID_ANY, "Body:"), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
+	bodyChoice = new wxChoice(this, wxID_ANY);
+	bodyChoice->Disable();
+	top->Add(bodyChoice, 1, wxRIGHT, 12);
+	top->Add(new wxStaticText(this, wxID_ANY, "Category:"), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
+	categoryFilter = new wxChoice(this, wxID_ANY);
+	categoryFilter->Append(kAllCategories);
+	for (const char* c : kCategoryNames)
+		categoryFilter->Append(c);
+	categoryFilter->Append(kNoCategory);
+	categoryFilter->SetSelection(0);
+	top->Add(categoryFilter, 0);
+	sizer->Add(top, 0, wxEXPAND | wxALL, 6);
+
+	auto* splitter = new wxSplitterWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_LIVE_UPDATE);
+	list = new wxListCtrl(splitter, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxLC_REPORT | wxLC_SINGLE_SEL);
+	list->AppendColumn("Preset", wxLIST_FORMAT_LEFT, 220);
+	list->AppendColumn("Category", wxLIST_FORMAT_LEFT, 90);
+
+	auto* viewsPanel = new wxPanel(splitter);
+	auto* viewsSizer = new wxBoxSizer(wxHORIZONTAL);
+	const char* labels[2] = {"Weight 0", "Weight 100"};
+	for (int i = 0; i < 2; i++) {
+		auto* column = new wxBoxSizer(wxVERTICAL);
+		column->Add(new wxStaticText(viewsPanel, wxID_ANY, labels[i]), 0, wxALIGN_CENTER | wxBOTTOM, 3);
+		views[i] = new PreviewView(viewsPanel);
+		column->Add(views[i], 1, wxEXPAND);
+		viewsSizer->Add(column, 1, wxEXPAND | (i == 0 ? wxRIGHT : wxLEFT), 3);
+	}
+	viewsPanel->SetSizer(viewsSizer);
+
+	splitter->SetMinimumPaneSize(150);
+	splitter->SplitVertically(list, viewsPanel, 330);
+	sizer->Add(splitter, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 6);
+	SetSizer(sizer);
+
+	// The views move together.
+	views[0]->onCameraChanged = [this](const GLSurface::CameraState& c) { views[1]->SetCamera(c); };
+	views[1]->onCameraChanged = [this](const GLSurface::CameraState& c) { views[0]->SetCamera(c); };
+	for (PreviewView* v : views)
+		v->onMeshesLoaded = [this]() { CallAfter(&PreviewTab::ReportWarnings); };
+
+	categoryFilter->Bind(wxEVT_CHOICE, &PreviewTab::OnFilter, this);
+	list->Bind(wxEVT_LIST_ITEM_SELECTED, &PreviewTab::OnSelected, this);
+	list->Bind(wxEVT_LIST_KEY_DOWN, &PreviewTab::OnKeyDown, this);
+}
+
+void PreviewTab::SetRows(const std::vector<PresetRow>* newRows) {
+	rows = newRows;
+	RefreshList();
+}
+
+void PreviewTab::SetModel(std::shared_ptr<const BodyModel> newModel) {
+	model = std::move(newModel);
+	for (PreviewView* v : views) {
+		if (model)
+			v->SetBody(model);
+		else
+			v->ClearBody();
+	}
+	CallAfter([this]() {
+		ShowSelected();
+		ReportWarnings();
+	});
+}
+
+long PreviewTab::SelectedItem() const {
+	return list->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
+}
+
+void PreviewTab::RefreshList(long fallbackPosition) {
+	// Keep the selected preset when it's still there.
+	wxString keepFile, keepPreset;
+	const long sel = SelectedItem();
+	if (rows && sel >= 0 && static_cast<size_t>(sel) < shown.size() && shown[sel] < rows->size()) {
+		keepFile = (*rows)[shown[sel]].fileName;
+		keepPreset = (*rows)[shown[sel]].presetName;
+	}
+	if (fallbackPosition < 0)
+		fallbackPosition = sel;
+
+	const wxString filter = categoryFilter->GetStringSelection();
+	shown.clear();
+	if (rows)
+		for (size_t i = 0; i < rows->size(); i++) {
+			const PresetRow& row = (*rows)[i];
+			if (row.status != PresetStatus::OK)
+				continue;
+			if (filter == kNoCategory ? !row.category.empty() : (filter != kAllCategories && row.category != filter))
+				continue;
+			shown.push_back(i);
+		}
+
+	list->Freeze();
+	list->DeleteAllItems();
+	long select = -1;
+	for (long item = 0; item < static_cast<long>(shown.size()); item++) {
+		const PresetRow& row = (*rows)[shown[item]];
+		list->InsertItem(item, row.presetName);
+		list->SetItem(item, 1, row.category);
+		if (!keepFile.empty() && row.fileName == keepFile && row.presetName == keepPreset)
+			select = item;
+	}
+	list->Thaw();
+
+	if (select < 0 && fallbackPosition >= 0 && !shown.empty())
+		select = std::min<long>(fallbackPosition, static_cast<long>(shown.size()) - 1);
+	if (select >= 0) {
+		list->SetItemState(select, wxLIST_STATE_SELECTED | wxLIST_STATE_FOCUSED, wxLIST_STATE_SELECTED | wxLIST_STATE_FOCUSED);
+		list->EnsureVisible(select);
+	}
+	else
+		ShowSelected();
+}
+
+// Both weights of the selected preset on every shape of the body.
+void PreviewTab::ShowSelected() {
+	const long sel = SelectedItem();
+	if (!model || !rows || sel < 0 || static_cast<size_t>(sel) >= shown.size())
+		return;
+	const PresetRow& row = (*rows)[shown[sel]];
+	for (int w = 0; w < 2; w++) {
+		std::vector<std::vector<nifly::Vector3>> verts;
+		for (size_t s = 0; s < model->Shapes().size(); s++)
+			verts.push_back(model->BuildShape(s, w == 0 ? row.small : row.big, w == 1));
+		views[w]->ShowShapes(verts);
+	}
+	ReportWarnings();
+}
+
+// Missing textures aren't fatal: the body shows untextured and the status bar says which.
+void PreviewTab::ReportWarnings() {
+	std::set<wxString> missing;
+	for (const wxString& msg : TakeLoggedWarnings())
+		if (msg.Contains("not found"))
+			missing.insert(msg);
+	if (!onStatus || missing.empty())
+		return;
+	wxString text = wxString::Format("Preview: %zu texture(s) not found, shown untextured: ", missing.size());
+	text += *missing.begin();
+	onStatus(text);
+}
+
+void PreviewTab::OnFilter(wxCommandEvent&) {
+	RefreshList();
+}
+
+void PreviewTab::OnSelected(wxListEvent&) {
+	ShowSelected();
+}
+
+void PreviewTab::OnKeyDown(wxListEvent& event) {
+	if (event.GetKeyCode() != WXK_DELETE) {
+		event.Skip();
+		return;
+	}
+	const long sel = SelectedItem();
+	if (onDelete && rows && sel >= 0 && static_cast<size_t>(sel) < shown.size())
+		onDelete(shown[sel]);
+}

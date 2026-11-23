@@ -64,6 +64,9 @@ std::vector<BodyEntry> FindBodies(const std::string& bodySlideDir) {
 	return bodies;
 }
 
+BodyModel::BodyModel() = default;
+BodyModel::~BodyModel() = default;
+
 bool BodyModel::Load(const std::string& bodySlideDir, const BodyEntry& body, std::string& error) {
 	SliderSetFile doc(body.setFile);
 	if (doc.fail()) {
@@ -76,43 +79,42 @@ bool BodyModel::Load(const std::string& bodySlideDir, const BodyEntry& body, std
 		return false;
 	}
 	set.SetBaseDataPath(bodySlideDir + PathSepStr + "ShapeData");
+	setName = body.setName;
 
 	const std::string nifPath = set.GetInputFileName();
 	std::fstream file;
 	PlatformUtil::OpenFileStream(file, nifPath, std::ios::in | std::ios::binary);
-	nifly::NifFile nif;
-	if (!file || nif.Load(file) != 0) {
+	nif = std::make_unique<nifly::NifFile>();
+	if (!file || nif->Load(file) != 0) {
 		error = "Cannot load " + nifPath;
 		return false;
 	}
 
-	// The body's biggest shape (e.g. 3BA, not 3BA_Anus).
+	// Every shape of the set; the biggest (e.g. 3BA, not 3BA_Anus) is the one measured.
 	std::vector<std::string> shapeNames;
 	doc.SetShapes(body.setName, shapeNames);
-	size_t mostVerts = 0;
 	for (const std::string& name : shapeNames) {
-		auto* shape = nif.FindBlockByName<nifly::NiShape>(name);
-		std::vector<nifly::Vector3> verts;
-		if (shape && nif.GetVertsForShape(shape, verts) && verts.size() > mostVerts) {
-			mostVerts = verts.size();
-			shapeName = name;
-			base = std::move(verts);
-		}
+		auto* niShape = nif->FindBlockByName<nifly::NiShape>(name);
+		Shape shape;
+		if (!niShape || !nif->GetVertsForShape(niShape, shape.base) || shape.base.empty())
+			continue;
+		shape.name = name;
+		shape.target = set.ShapeToTarget(name);
+		std::vector<nifly::Triangle> nifTris;
+		niShape->GetTriangles(nifTris);
+		shape.tris.reserve(nifTris.size());
+		for (const auto& t : nifTris)
+			shape.tris.push_back({t.p1, t.p2, t.p3});
+		if (shapes.empty() || shape.base.size() > shapes[measured].base.size())
+			measured = shapes.size();
+		shapes.push_back(std::move(shape));
 	}
-	if (shapeName.empty()) {
+	if (shapes.empty()) {
 		error = "None of the shapes of '" + body.setName + "' were found in " + nifPath;
 		return false;
 	}
-	target = set.ShapeToTarget(shapeName);
 
-	auto* shape = nif.FindBlockByName<nifly::NiShape>(shapeName);
-	std::vector<nifly::Triangle> nifTris;
-	shape->GetTriangles(nifTris);
-	tris.reserve(nifTris.size());
-	for (const auto& t : nifTris)
-		tris.push_back({t.p1, t.p2, t.p3});
-
-	set.LoadSetDiffData(diffs, shapeName);
+	set.LoadSetDiffData(diffs);
 
 	for (size_t i = 0; i < set.size(); i++) {
 		const SliderData& data = set[i];
@@ -124,17 +126,18 @@ bool BodyModel::Load(const std::string& bodySlideDir, const BodyEntry& body, std
 			diffs.GetDiffSet(dataName);
 	}
 
+	const Shape& body0 = shapes[measured];
 	for (const char* m : kMuscleSliders) {
 		double strength = 0.0;
 		for (size_t i = 0; i < set.size(); i++) {
 			if (set[i].name != m)
 				continue;
-			const std::string dataName = set[i].TargetDataName(target);
+			const std::string dataName = set[i].TargetDataName(body0.target);
 			if (dataName.empty())
 				continue;
 			if (auto* d = diffs.GetDiffSet(dataName))
 				for (const auto& [idx, v] : *d)
-					if (idx < base.size())
+					if (idx < body0.base.size())
 						strength += std::fabs(v.x) + std::fabs(v.y) + std::fabs(v.z);
 		}
 		muscleStrength[m] = strength;
@@ -143,7 +146,8 @@ bool BodyModel::Load(const std::string& bodySlideDir, const BodyEntry& body, std
 	return true;
 }
 
-std::vector<nifly::Vector3> BodyModel::Build(const std::map<std::string, float>& values, bool big) const {
+std::vector<nifly::Vector3> BodyModel::BuildShape(size_t shapeIndex, const std::map<std::string, float>& values, bool big) const {
+	const Shape& shape = shapes[shapeIndex];
 	std::vector<Slider> set = sliders;
 	for (size_t i = 0; i < set.size(); i++) {
 		auto it = values.find(set[i].name);
@@ -151,7 +155,7 @@ std::vector<nifly::Vector3> BodyModel::Build(const std::map<std::string, float>&
 	}
 	const std::vector<float> toggled = ToggledSliderValues(set);
 
-	std::vector<nifly::Vector3> verts = base;
+	std::vector<nifly::Vector3> verts = shape.base;
 	for (size_t i = 0; i < set.size(); i++) {
 		const Slider& slider = set[i];
 		if (slider.zap || slider.uv)
@@ -160,12 +164,12 @@ std::vector<nifly::Vector3> BodyModel::Build(const std::map<std::string, float>&
 		if (slider.invert)
 			val = 1.0f - val;
 		for (const std::string& dataName : slider.linkedDataSets)
-			diffs.ApplyDiff(dataName, target, val, &verts);
+			diffs.ApplyDiff(dataName, shape.target, val, &verts);
 	}
 	for (size_t i = 0; i < set.size(); i++)
 		if (set[i].clamp && toggled[i] > 0)
 			for (const std::string& dataName : set[i].linkedDataSets)
-				diffs.ApplyClamp(dataName, target, &verts);
+				diffs.ApplyClamp(dataName, shape.target, &verts);
 	return verts;
 }
 

@@ -1,3 +1,4 @@
+#include "GameSetup.h"
 #include "MainFrame.h"
 #include "SelfTest.h"
 
@@ -5,6 +6,7 @@
 
 #include <wx/app.h>
 #include <wx/cmdline.h>
+#include <wx/image.h>
 
 // BodySlide's libraries expect each app to define this (BodySlideApp.cpp does the same).
 // This tool keeps its own settings in its ini; nothing is loaded into it.
@@ -17,6 +19,8 @@ public:
 			return false;
 		if (!selfTestDir.empty() || !renameTestDir.empty())
 			return true; // Headless; runs in OnRun
+		InstallLogCollector(); // BodySlide's code logs warnings (e.g. missing textures); no pop-ups
+		wxInitAllImageHandlers();
 		auto* frame = new MainFrame;
 		frame->Show();
 		return true;

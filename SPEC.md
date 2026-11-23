@@ -44,6 +44,7 @@ Personal tool, never distributed. Reuses BodySlide code (GPL-3.0).
 | Game folder and everything under it | read only |
 | Preset folder picked by the user | read; written only by Rename, Recycle Bin deletes, and naming nameless presets at Open |
 | Beside the tool's exe | ini, log |
+| `%TEMP%\bodyslide-XML-tool-res-<hash>\` | the built-in preview shaders, unpacked once per build |
 
 ## 1. Open
 
@@ -136,15 +137,27 @@ strength. Exact bands and rules carried over from the previous app's working cla
 
 ## 5. Preview & delete
 
-- BodySlide's preview code, with **two** views: weight 0 left, weight 100 right.
-- The views rotate, pan and zoom together. Mouse controls as BodySlide's preview.
+The window has two tabs. **Presets**: open, sort, remediate (fix or delete non-CBBE presets), rename.
+**Preview**: look at the bodies and cull.
+
+- Preview tab: Body selector (see Body; kept in sync with the one on the Presets tab) above
+  **two** views, weight 0 left, weight 100 right, made from BodySlide's preview code
+  (`GLSurface`, lights and colors from BodySlide's stock `Config.xml`, its shaders).
+- The views rotate, pan and zoom together. Mouse controls as BodySlide's preview:
+  left drag pans, right drag turns, wheel zooms, middle drag pans (Shift: zooms).
+- Every shape of the body set is shown (e.g. `3BA`, `3BA_Anus`, `3BA_Vagina`).
 - Textured as in BodySlide: loose file under `Data\` first, then `Data\*.bsa`
-  (BodySlide `GameUtil::GetArchiveFiles`).
-- Better lighting and shading than BodySlide's preview (modern shaders; the target GPU is fast).
-- Body selector (see Body) above the views.
-- Preset list instead of BodySlide's Preset dropdown: click or arrow through.
-  Filterable by category and status.
-- `Del` sends the selected preset's file to the **Recycle Bin**, like a normal app.
+  (BodySlide `GameUtil::GetArchiveFiles`). Missing textures: shown untextured, the status bar says which.
+- Preset list (Preset, Category) instead of BodySlide's Preset dropdown: click or arrow through.
+  Filterable by category. Lists every OK preset; a non-CBBE preset is shown the BodySlide way
+  (sliders the body has take its values, the rest stay at the body's defaults).
+- `Del` on the Preview list sends the selected preset's file to the **Recycle Bin** (the whole file
+  if it holds several presets), no prompt; the next preset gets selected.
+- Presets tab: select rows (Ctrl/Shift+click), then `Del` or right-click → Delete: their files go to
+  the Recycle Bin, no prompt. Every delete is logged (`delete`).
+- BodySlide's shaders are built into the exe and unpacked to `%TEMP%` at start (single exe).
+- **After the MVP:** better lighting and shading than BodySlide's preview (modern shaders; the target
+  GPU is fast), as its own milestone.
 
 ## Technical
 
@@ -157,7 +170,7 @@ strength. Exact bands and rules carried over from the previous app's working cla
 
 ## Testing
 
-- Test data lives in `tests\` and is **never tracked in git** (`tests/` and `testdata/` are ignored).
+- Test data lives in `tests\` and is **never tracked in git** (`tests/`, `testdata/`, `testdataforrename/` are ignored).
 - **Set A (regression):** the old 390 presets plus the prototype's expected categories,
   in `tests\setA\`. Every CBBE preset's category must match; girths must be within ±0.1.
   Unknown presets (outfit name in `set=`) are skipped. Run headless:
@@ -171,6 +184,6 @@ strength. Exact bands and rules carried over from the previous app's working cla
 
 - **Very important:** detect duplicate and near-identical presets (e.g. the many almost-identical
   "big boobs with giant ass" presets), to save time culling.
-- Multi-select (Ctrl+click) mass delete.
+- Better lighting and shading in the preview (post-MVP milestone).
 - Per-row Set picker applied at Rename.
 - Exposing sort thresholds in the UI.

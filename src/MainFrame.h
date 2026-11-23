@@ -20,8 +20,9 @@ class wxListEvent;
 class wxStaticText;
 class wxTextCtrl;
 
-// Main window: preset list on the left, body selector and the two preview views on the right.
-// Milestone 2: picks the game and body, opens a preset folder, lists and sorts its presets.
+class PreviewTab;
+
+// Main window, two tabs (SPEC.md): Presets (open, sort, remediate, rename) and Preview (two views).
 class MainFrame : public wxFrame {
 public:
 	MainFrame();
@@ -37,8 +38,9 @@ private:
 	// Sorting runs on worker threads; the window stays usable.
 	void StartSort();
 	void StopSort();
-	void OnSortDone(int generation, std::shared_ptr<BodyModel> newModel, std::string newModelBody,
-					std::vector<SortResult> results, std::string error);
+	void OnSortDone(int generation, std::vector<SortResult> results);
+	bool EnsureModel();
+	void DeleteFilesOf(const std::vector<size_t>& rowIndices);
 
 	void FillList();
 	void UpdateRowItem(long item, const PresetRow& row);
@@ -54,11 +56,13 @@ private:
 	void OnBodyChanged(wxCommandEvent& event);
 	void OnColumnClick(wxListEvent& event);
 	void OnListContextMenu(wxContextMenuEvent& event);
+	void OnListKeyDown(wxListEvent& event);
 	void OnRename(wxCommandEvent& event);
 	void UpdateRenameButton();
 	void OnProgressTimer(wxTimerEvent& event);
 
 	Settings settings;
+	std::string resourceDir; // Built-in shaders, unpacked (GameSetup.h)
 	wxString folder;
 	std::vector<PresetRow> rows;
 	std::vector<size_t> order; // Display order: row index per list item
@@ -83,4 +87,5 @@ private:
 	wxTextCtrl* projectText = nullptr;
 	wxStaticText* folderLabel = nullptr;
 	wxChoice* bodyChoice = nullptr;
+	PreviewTab* preview = nullptr;
 };

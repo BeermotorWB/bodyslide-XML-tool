@@ -1,5 +1,8 @@
 #include "MainFrame.h"
 
+#include "GameSetup.h"
+#include "PresetFile.h"
+#include "PreviewTab.h"
 #include "Rename.h"
 #include "RenameDialog.h"
 #include "SettingsDialog.h"
@@ -12,6 +15,7 @@
 #include <wx/listctrl.h>
 #include <wx/menu.h>
 #include <wx/msgdlg.h>
+#include <wx/notebook.h>
 #include <wx/panel.h>
 #include <wx/sizer.h>
 #include <wx/splitter.h>
@@ -30,20 +34,12 @@ enum Column { ColFile, ColPreset, ColBodyType, ColCategory, ColStatus, ColDetail
 
 const char* const kDefaultBody = "CBBE 3BBB Body Amazing";
 
-// Context menu ids: one per category, then "use the sorter's category".
+// Context menu ids: one per category, "use the sorter's category", then delete.
 const int kIdCategoryFirst = wxID_HIGHEST + 100;
 const int kIdCategoryClear = kIdCategoryFirst + 9;
+const int kIdDelete = kIdCategoryFirst + 10;
 
-// Placeholder for one preview view until the renderer is ported.
-wxPanel* MakePreviewPlaceholder(wxWindow* parent, const wxString& label) {
-	auto* panel = new wxPanel(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxBORDER_SUNKEN);
-	auto* sizer = new wxBoxSizer(wxVERTICAL);
-	sizer->AddStretchSpacer();
-	sizer->Add(new wxStaticText(panel, wxID_ANY, label), 0, wxALIGN_CENTER);
-	sizer->AddStretchSpacer();
-	panel->SetSizer(sizer);
-	return panel;
-}
+enum StatusField { StatusSummary, StatusPreview, StatusGame };
 
 } // namespace
 
@@ -62,9 +58,9 @@ MainFrame::MainFrame()
 	menuBar->Append(fileMenu, "&File");
 	SetMenuBar(menuBar);
 
-	auto* splitter = new wxSplitterWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_LIVE_UPDATE);
-
-	auto* left = new wxPanel(splitter);
+	// SPEC.md: two tabs. Presets: open, sort, remediate, rename. Preview: the two views.
+	auto* notebook = new wxNotebook(this, wxID_ANY);
+	auto* left = new wxPanel(notebook);
 	auto* leftSizer = new wxBoxSizer(wxVERTICAL);
 
 	auto* folderRow = new wxBoxSizer(wxHORIZONTAL);
@@ -74,7 +70,11 @@ MainFrame::MainFrame()
 	folderRow->Add(rescanButton, 0, wxRIGHT, 6);
 	folderLabel = new wxStaticText(left, wxID_ANY, "No folder open", wxDefaultPosition, wxDefaultSize,
 								   wxST_ELLIPSIZE_MIDDLE);
-	folderRow->Add(folderLabel, 1, wxALIGN_CENTER_VERTICAL);
+	folderRow->Add(folderLabel, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, 12);
+	folderRow->Add(new wxStaticText(left, wxID_ANY, "Body:"), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
+	bodyChoice = new wxChoice(left, wxID_ANY, wxDefaultPosition, wxSize(260, -1));
+	bodyChoice->Disable();
+	folderRow->Add(bodyChoice, 0);
 	leftSizer->Add(folderRow, 0, wxEXPAND | wxALL, 6);
 
 	auto* renameRow = new wxBoxSizer(wxHORIZONTAL);
@@ -87,36 +87,31 @@ MainFrame::MainFrame()
 	leftSizer->Add(renameRow, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 6);
 
 	presetList = new wxListCtrl(left, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxLC_REPORT);
-	presetList->AppendColumn("File", wxLIST_FORMAT_LEFT, 200);
-	presetList->AppendColumn("Preset", wxLIST_FORMAT_LEFT, 160);
+	presetList->AppendColumn("File", wxLIST_FORMAT_LEFT, 300);
+	presetList->AppendColumn("Preset", wxLIST_FORMAT_LEFT, 260);
 	presetList->AppendColumn("Body type", wxLIST_FORMAT_LEFT, 75);
 	presetList->AppendColumn("Category", wxLIST_FORMAT_LEFT, 85);
-	presetList->AppendColumn("Status", wxLIST_FORMAT_LEFT, 60);
-	presetList->AppendColumn("Details", wxLIST_FORMAT_LEFT, 200);
+	presetList->AppendColumn("Status", wxLIST_FORMAT_LEFT, 75);
+	presetList->AppendColumn("Details", wxLIST_FORMAT_LEFT, 400);
 	leftSizer->Add(presetList, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 6);
 	left->SetSizer(leftSizer);
+	notebook->AddPage(left, "Presets", true);
 
-	auto* right = new wxPanel(splitter);
-	auto* rightSizer = new wxBoxSizer(wxVERTICAL);
+	preview = new PreviewTab(notebook);
+	preview->SetRows(&rows);
+	preview->onDelete = [this](size_t row) { DeleteFilesOf({row}); };
+	preview->onStatus = [this](const wxString& text) { SetStatusText(text, StatusPreview); };
+	notebook->AddPage(preview, "Preview");
 
-	auto* bodyRow = new wxBoxSizer(wxHORIZONTAL);
-	bodyRow->Add(new wxStaticText(right, wxID_ANY, "Body:"), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
-	bodyChoice = new wxChoice(right, wxID_ANY);
-	bodyChoice->Disable();
-	bodyRow->Add(bodyChoice, 1);
-	rightSizer->Add(bodyRow, 0, wxEXPAND | wxALL, 6);
+	CreateStatusBar(3);
+	const int widths[3] = {-3, -3, -2};
+	SetStatusWidths(3, widths);
+	SetStatusText("No folder open", StatusSummary);
 
-	auto* views = new wxBoxSizer(wxHORIZONTAL);
-	views->Add(MakePreviewPlaceholder(right, "Weight 0"), 1, wxEXPAND | wxRIGHT, 3);
-	views->Add(MakePreviewPlaceholder(right, "Weight 100"), 1, wxEXPAND | wxLEFT, 3);
-	rightSizer->Add(views, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 6);
-	right->SetSizer(rightSizer);
-
-	splitter->SetMinimumPaneSize(200);
-	splitter->SplitVertically(left, right, 800);
-
-	CreateStatusBar(2);
-	SetStatusText("No folder open", 0);
+	std::string error;
+	resourceDir = ExtractResources(error);
+	if (resourceDir.empty())
+		SetStatusText("Preview shaders couldn't be unpacked: " + wxString::FromUTF8(error), StatusPreview);
 
 	Bind(wxEVT_MENU, &MainFrame::OnOpenFolder, this, wxID_OPEN);
 	Bind(wxEVT_BUTTON, &MainFrame::OnOpenFolder, this, wxID_OPEN);
@@ -126,6 +121,8 @@ MainFrame::MainFrame()
 	Bind(wxEVT_MENU, &MainFrame::OnExit, this, wxID_EXIT);
 	Bind(wxEVT_TIMER, &MainFrame::OnProgressTimer, this);
 	bodyChoice->Bind(wxEVT_CHOICE, &MainFrame::OnBodyChanged, this);
+	preview->BodyChoice()->Bind(wxEVT_CHOICE, &MainFrame::OnBodyChanged, this);
+	presetList->Bind(wxEVT_LIST_KEY_DOWN, &MainFrame::OnListKeyDown, this);
 	presetList->Bind(wxEVT_LIST_COL_CLICK, &MainFrame::OnColumnClick, this);
 	presetList->Bind(wxEVT_CONTEXT_MENU, &MainFrame::OnListContextMenu, this);
 	renameButton->Bind(wxEVT_BUTTON, &MainFrame::OnRename, this);
@@ -146,7 +143,7 @@ void MainFrame::CheckGame() {
 		wxFileDialog dlg(this, "Choose the game executable (SkyrimSE.exe)", wxEmptyString, "SkyrimSE.exe",
 						 "SkyrimSE.exe|SkyrimSE.exe|Programs (*.exe)|*.exe", wxFD_OPEN | wxFD_FILE_MUST_EXIST);
 		if (dlg.ShowModal() != wxID_OK) {
-			SetStatusText("No game chosen; pick it in File > Settings", 1);
+			SetStatusText("No game chosen; pick it in File > Settings", StatusGame);
 			return;
 		}
 		exe = dlg.GetPath();
@@ -157,7 +154,11 @@ void MainFrame::CheckGame() {
 }
 
 void MainFrame::CheckBodySlideFolder() {
-	SetStatusText("Game: " + settings.GamePath(), 1);
+	SetStatusText("Game: " + settings.GamePath(), StatusGame);
+	{
+		wxBusyCursor busy;
+		SetupGame(settings.GamePath(), resourceDir); // Data folder and .bsa archives for the preview
+	}
 	const wxString dir = settings.BodySlideDir();
 	if (!wxFileName::DirExists(dir))
 		wxMessageBox("The BodySlide folder was not found.\n\nLooked for:\n" + dir, "bodyslide-XML-tool",
@@ -172,11 +173,16 @@ void MainFrame::LoadBodies() {
 		bodies = dir.empty() ? std::vector<BodyEntry>() : FindBodies(dir.ToUTF8().data());
 	}
 
-	bodyChoice->Clear();
-	for (const BodyEntry& body : bodies)
-		bodyChoice->Append(wxString::FromUTF8(body.setName));
-	bodyChoice->Enable(!bodies.empty());
+	for (wxChoice* choice : {bodyChoice, preview->BodyChoice()}) {
+		choice->Clear();
+		for (const BodyEntry& body : bodies)
+			choice->Append(wxString::FromUTF8(body.setName));
+		choice->Enable(!bodies.empty());
+	}
 	if (bodies.empty()) {
+		model.reset();
+		modelBody.clear();
+		preview->SetModel(nullptr);
 		if (wxFileName::DirExists(dir))
 			wxMessageBox("No slider set that builds femalebody was found.\n\nLooked in:\n" + dir + "\\SliderSets",
 						 "bodyslide-XML-tool", wxOK | wxICON_WARNING, this);
@@ -187,6 +193,7 @@ void MainFrame::LoadBodies() {
 	if (pick == wxNOT_FOUND)
 		pick = bodyChoice->FindString(kDefaultBody, true);
 	bodyChoice->SetSelection(pick == wxNOT_FOUND ? 0 : pick);
+	preview->BodyChoice()->SetSelection(bodyChoice->GetSelection());
 	StartSort();
 }
 
@@ -231,6 +238,36 @@ void MainFrame::Scan() {
 	StartSort();
 }
 
+// The selected body, loaded on this thread (a tenth of a second) and shared by sorting and preview.
+bool MainFrame::EnsureModel() {
+	const int pick = bodyChoice->GetSelection();
+	if (pick == wxNOT_FOUND || pick >= static_cast<int>(bodies.size()))
+		return false;
+	const BodyEntry& body = bodies[pick];
+	if (model && modelBody == body.setName)
+		return true;
+
+	auto loaded = std::make_shared<BodyModel>();
+	std::string error;
+	bool ok;
+	{
+		wxBusyCursor busy;
+		ok = loaded->Load(std::string(settings.BodySlideDir().ToUTF8()), body, error);
+	}
+	if (!ok) {
+		model.reset();
+		modelBody.clear();
+		preview->SetModel(nullptr);
+		wxMessageBox("The body could not be loaded, so nothing can be sorted or previewed.\n\n" + wxString::FromUTF8(error),
+					 "bodyslide-XML-tool", wxOK | wxICON_WARNING, this);
+		return false;
+	}
+	model = loaded;
+	modelBody = body.setName;
+	preview->SetModel(model);
+	return true;
+}
+
 void MainFrame::StartSort() {
 	StopSort();
 
@@ -243,15 +280,12 @@ void MainFrame::StartSort() {
 			++total;
 	}
 
-	const int pick = bodyChoice->GetSelection();
-	if (total == 0 || pick == wxNOT_FOUND || pick >= static_cast<int>(bodies.size())) {
+	if (!EnsureModel() || total == 0) {
 		FillList();
 		return;
 	}
 	FillList();
 
-	const BodyEntry body = bodies[pick];
-	const std::string bodySlideDir{settings.BodySlideDir().ToUTF8()};
 	const int generation = ++sortGeneration;
 	sortCancel = false;
 	sortDone = 0;
@@ -260,22 +294,11 @@ void MainFrame::StartSort() {
 	progressTimer.Start(200);
 	UpdateSummary();
 
-	sortThread = std::thread([this, generation, rowsCopy = rows, body, bodySlideDir, oldModel = model, oldBody = modelBody]() {
-		std::shared_ptr<BodyModel> useModel = oldModel;
-		std::string error;
-		if (!useModel || oldBody != body.setName) {
-			useModel = std::make_shared<BodyModel>();
-			if (!useModel->Load(bodySlideDir, body, error))
-				useModel.reset();
-		}
-		std::vector<SortResult> results;
-		if (useModel && !sortCancel)
-			results = SortRows(*useModel, rowsCopy, sortDone, sortCancel);
+	sortThread = std::thread([this, generation, rowsCopy = rows, useModel = model]() {
+		std::vector<SortResult> results = SortRows(*useModel, rowsCopy, sortDone, sortCancel);
 		if (sortCancel)
 			return;
-		CallAfter([this, generation, useModel, name = body.setName, results, error]() {
-			OnSortDone(generation, useModel, name, results, error);
-		});
+		CallAfter([this, generation, results]() { OnSortDone(generation, results); });
 	});
 }
 
@@ -288,20 +311,10 @@ void MainFrame::StopSort() {
 	progressTimer.Stop();
 }
 
-void MainFrame::OnSortDone(int generation, std::shared_ptr<BodyModel> newModel, std::string newModelBody,
-						   std::vector<SortResult> results, std::string error) {
+void MainFrame::OnSortDone(int generation, std::vector<SortResult> results) {
 	if (generation != sortGeneration)
 		return; // A newer scan or sort replaced this one
 	StopSort();
-
-	if (!newModel) {
-		UpdateSummary();
-		wxMessageBox("The body could not be loaded, so nothing was sorted.\n\n" + wxString::FromUTF8(error),
-					 "bodyslide-XML-tool", wxOK | wxICON_WARNING, this);
-		return;
-	}
-	model = newModel;
-	modelBody = newModelBody;
 
 	for (size_t i = 0; i < rows.size() && i < results.size(); i++) {
 		if (!results[i].measured)
@@ -325,6 +338,7 @@ void MainFrame::FillList() {
 		UpdateRowItem(item, row);
 	}
 	presetList->Thaw();
+	preview->RefreshList();
 	UpdateSummary();
 }
 
@@ -346,7 +360,7 @@ void MainFrame::UpdateRowItem(long item, const PresetRow& row) {
 void MainFrame::UpdateSummary() {
 	UpdateRenameButton();
 	if (rows.empty() && folder.empty()) {
-		SetStatusText("No folder open", 0);
+		SetStatusText("No folder open", StatusSummary);
 		return;
 	}
 	std::set<wxString> files;
@@ -371,7 +385,7 @@ void MainFrame::UpdateSummary() {
 		text += wxString::Format("  |  Sorting %zu / %zu...", sortDone.load(), sortTotal);
 	else if (sorted > 0)
 		text += wxString::Format("  |  %d sorted, %d set by you", sorted, byUser);
-	SetStatusText(text, 0);
+	SetStatusText(text, StatusSummary);
 }
 
 wxString MainFrame::ColumnText(const PresetRow& row, int column) const {
@@ -435,10 +449,12 @@ void MainFrame::OnExit(wxCommandEvent&) {
 }
 
 // Another body: every preset is sorted again and categories set by hand are dropped.
-void MainFrame::OnBodyChanged(wxCommandEvent&) {
-	const int pick = bodyChoice->GetSelection();
+void MainFrame::OnBodyChanged(wxCommandEvent& event) {
+	const int pick = event.GetSelection();
 	if (pick == wxNOT_FOUND)
 		return;
+	bodyChoice->SetSelection(pick);
+	preview->BodyChoice()->SetSelection(pick);
 	settings.SetBody(bodyChoice->GetString(pick));
 	for (PresetRow& row : rows)
 		row.categorySetByUser = false;
@@ -460,23 +476,35 @@ void MainFrame::OnColumnClick(wxListEvent& event) {
 	FillList();
 }
 
-// Right-click: set the category of every selected CBBE preset at once.
+// Right-click: set the category of every selected CBBE preset at once, or recycle the selected files.
 void MainFrame::OnListContextMenu(wxContextMenuEvent&) {
+	const std::vector<size_t> all = SelectedRows();
+	if (all.empty())
+		return;
 	std::vector<size_t> selected;
-	for (size_t index : SelectedRows())
+	for (size_t index : all)
 		if (IsSortable(rows[index]))
 			selected.push_back(index);
-	if (selected.empty())
-		return;
+	std::set<wxString> files;
+	for (size_t index : all)
+		files.insert(rows[index].fileName);
 
 	wxMenu menu;
-	menu.Append(wxID_NONE, wxString::Format("Set category of %zu presets:", selected.size()))->Enable(false);
-	for (int i = 0; i < 9; i++)
-		menu.Append(kIdCategoryFirst + i, kCategoryNames[i]);
-	menu.AppendSeparator();
-	menu.Append(kIdCategoryClear, "Use the sorter's category");
+	if (!selected.empty()) {
+		menu.Append(wxID_NONE, wxString::Format("Set category of %zu CBBE presets:", selected.size()))->Enable(false);
+		for (int i = 0; i < 9; i++)
+			menu.Append(kIdCategoryFirst + i, kCategoryNames[i]);
+		menu.AppendSeparator();
+		menu.Append(kIdCategoryClear, "Use the sorter's category");
+		menu.AppendSeparator();
+	}
+	menu.Append(kIdDelete, wxString::Format("Delete %zu file(s) to the Recycle Bin\tDel", files.size()));
 
 	const int id = presetList->GetPopupMenuSelectionFromUser(menu);
+	if (id == kIdDelete) {
+		DeleteFilesOf(all);
+		return;
+	}
 	if (id < kIdCategoryFirst || id > kIdCategoryClear)
 		return;
 
@@ -493,7 +521,78 @@ void MainFrame::OnListContextMenu(wxContextMenuEvent&) {
 	}
 	for (long item = 0; item < presetList->GetItemCount(); item++)
 		UpdateRowItem(item, rows[static_cast<size_t>(presetList->GetItemData(item))]);
+	preview->RefreshList();
 	UpdateSummary();
+}
+
+void MainFrame::OnListKeyDown(wxListEvent& event) {
+	if (event.GetKeyCode() != WXK_DELETE) {
+		event.Skip();
+		return;
+	}
+	const std::vector<size_t> all = SelectedRows();
+	if (!all.empty())
+		DeleteFilesOf(all);
+}
+
+// SPEC.md "5. Preview & delete": the files of these rows go to the Recycle Bin, no prompt
+// (the Recycle Bin is the undo). Their rows leave both lists; the next row gets selected.
+void MainFrame::DeleteFilesOf(const std::vector<size_t>& rowIndices) {
+	if (folder.empty() || rowIndices.empty())
+		return;
+	const bool wasSorting = sorting;
+	StopSort();
+
+	std::set<wxString> files;
+	for (size_t index : rowIndices)
+		if (index < rows.size())
+			files.insert(rows[index].fileName);
+
+	// Where the selection was, to select the next row afterwards
+	long firstItem = -1;
+	for (long item = 0; item < presetList->GetItemCount(); item++)
+		if (files.count(rows[static_cast<size_t>(presetList->GetItemData(item))].fileName)) {
+			firstItem = item;
+			break;
+		}
+
+	std::vector<wxString> failed;
+	std::set<wxString> deleted;
+	std::vector<LogEntry> log;
+	const std::string folderU8{folder.ToUTF8()};
+	for (const wxString& file : files) {
+		std::string error;
+		if (!RecycleFile(wxFileName(folder, file).GetFullPath().ToStdWstring(), error)) {
+			failed.push_back(file + ": " + wxString::FromUTF8(error));
+			continue;
+		}
+		deleted.insert(file);
+		for (const PresetRow& row : rows)
+			if (row.fileName == file)
+				log.push_back({folderU8, std::string(file.ToUTF8()), std::string(row.presetName.ToUTF8()), "",
+							   std::string(row.category.ToUTF8()), row.categorySetByUser, "delete"});
+	}
+	AppendLog(settings.LogPath().ToStdWstring(), log);
+
+	rows.erase(std::remove_if(rows.begin(), rows.end(), [&](const PresetRow& r) { return deleted.count(r.fileName) > 0; }),
+			   rows.end());
+	SortOrder();
+	FillList();
+	if (firstItem >= 0 && presetList->GetItemCount() > 0) {
+		const long item = std::min<long>(firstItem, presetList->GetItemCount() - 1);
+		presetList->SetItemState(item, wxLIST_STATE_SELECTED | wxLIST_STATE_FOCUSED, wxLIST_STATE_SELECTED | wxLIST_STATE_FOCUSED);
+		presetList->EnsureVisible(item);
+	}
+	if (wasSorting)
+		StartSort();
+
+	SetStatusText(wxString::Format("%zu file(s) sent to the Recycle Bin", deleted.size()), StatusPreview);
+	if (!failed.empty()) {
+		wxString text = "These files couldn't be sent to the Recycle Bin and were left as they were:";
+		for (const wxString& f : failed)
+			text += "\n- " + f;
+		wxMessageBox(text, "Delete", wxOK | wxICON_WARNING, this);
+	}
 }
 
 void MainFrame::OnProgressTimer(wxTimerEvent&) {

@@ -5,8 +5,13 @@
 
 #include <array>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
+
+namespace nifly {
+class NifFile;
+}
 
 // A slider set that builds the female body (SPEC.md "Body").
 struct BodyEntry {
@@ -18,28 +23,47 @@ struct BodyEntry {
 // meshes\actors\character\character assets\femalebody, in the order BodySlide lists them.
 std::vector<BodyEntry> FindBodies(const std::string& bodySlideDir);
 
-// The selected body as BodySlide builds it: base mesh of its biggest shape plus the slider morphs.
+// The selected body as BodySlide builds it: the base mesh of every shape of the set plus the slider
+// morphs. Sorting measures the biggest shape; the preview shows them all.
 // Loaded once; Build() and MuscleScore() are safe to call from many threads at the same time.
 class BodyModel {
 public:
+	struct Shape {
+		std::string name;
+		std::string target;
+		std::vector<nifly::Vector3> base;
+		std::vector<std::array<uint16_t, 3>> tris;
+	};
+
+	BodyModel();
+	~BodyModel();
+
 	bool Load(const std::string& bodySlideDir, const BodyEntry& body, std::string& error);
 
 	// BodySlide's build (BodySlideApp::ApplySliders): toggles applied, verts += diff * value,
 	// invert -> 1 - value, then clamps. A slider missing from `values` takes the set default
 	// for that weight. Zap and UV sliders don't move the shape.
-	std::vector<nifly::Vector3> Build(const std::map<std::string, float>& values, bool big) const;
+	std::vector<nifly::Vector3> Build(const std::map<std::string, float>& values, bool big) const {
+		return BuildShape(measured, values, big);
+	}
+	std::vector<nifly::Vector3> BuildShape(size_t shape, const std::map<std::string, float>& values, bool big) const;
 
 	// Weighted Muscle* score for one weight's slider values (old app, prototype measure_presets.py).
 	float MuscleScore(const std::map<std::string, float>& values) const;
 
-	const std::vector<std::array<uint16_t, 3>>& Triangles() const { return tris; }
-	const std::string& ShapeName() const { return shapeName; }
+	// The measured (biggest) shape
+	const std::vector<std::array<uint16_t, 3>>& Triangles() const { return shapes[measured].tris; }
+	const std::string& ShapeName() const { return shapes[measured].name; }
+
+	const std::vector<Shape>& Shapes() const { return shapes; }
+	nifly::NifFile* Nif() const { return nif.get(); } // The set's source NIF, for the preview
+	const std::string& SetName() const { return setName; }
 
 private:
-	std::string shapeName;
-	std::string target;
-	std::vector<nifly::Vector3> base;
-	std::vector<std::array<uint16_t, 3>> tris;
+	std::string setName;
+	std::unique_ptr<nifly::NifFile> nif;
+	std::vector<Shape> shapes;
+	size_t measured = 0;
 	std::vector<Slider> sliders; // BodySlide's sliders, values at 0
 	std::vector<float> defSmall, defBig; // Set defaults per slider, as fractions
 	mutable DiffDataSets diffs; // ApplyDiff only reads once every set is materialized in Load
