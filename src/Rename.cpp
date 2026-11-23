@@ -3,10 +3,12 @@
 #include "Classify.h"
 #include "PresetFile.h"
 #include "Sorter.h"
+#include "tinyxml2.h"
 
 #include <wx/dir.h>
 #include <wx/filename.h>
 
+#include <algorithm>
 #include <map>
 #include <set>
 
@@ -283,4 +285,87 @@ RenameOutcome ApplyRename(const wxString& folder, const RenamePlan& plan, const 
 		first = last;
 	}
 	return outcome;
+}
+
+std::vector<wxString> WritePresetSets(const wxString& folder, const std::vector<PresetRow>& rows,
+									  const std::vector<size_t>& which, const std::string& setName,
+									  const std::wstring& logPath, int* written) {
+	std::vector<wxString> errors;
+	*written = 0;
+
+	// Presets to change, by file
+	std::map<wxString, std::vector<size_t>> byFile;
+	for (size_t index : which)
+		if (index < rows.size() && rows[index].presetIndex >= 0)
+			byFile[rows[index].fileName].push_back(index);
+
+	const std::string folderU8 = U8(folder);
+	for (const auto& [file, indices] : byFile) {
+		auto fail = [&](const wxString& why) { errors.push_back(file + ": " + why); };
+		const std::wstring path = PathOf(folder, file);
+
+		// The file must still be what was scanned.
+		const std::vector<PresetRow> now = ScanFile(folder, file);
+		std::vector<wxString> scannedNames;
+		for (const PresetRow& r : rows)
+			if (r.fileName == file)
+				scannedNames.push_back(r.presetName);
+		bool same = now.size() == scannedNames.size();
+		for (size_t i = 0; same && i < now.size(); i++)
+			same = now[i].presetName == scannedNames[i];
+
+		std::string data, error;
+		std::vector<PresetBlock> blocks;
+		if (!same) {
+			fail("changed since the scan; Rescan and try again");
+			continue;
+		}
+		if (!ReadFileBytes(path, data)) {
+			fail("can't read the file");
+			continue;
+		}
+		if (!FindPresetBlocks(data, blocks, error) || blocks.size() != now.size()) {
+			fail(error.empty() ? wxString("the <Preset> blocks can't be matched up safely") : wxString::FromUTF8(error));
+			continue;
+		}
+
+		// Last block first, so earlier offsets stay valid.
+		std::vector<size_t> targets;
+		for (size_t index : indices)
+			targets.push_back(static_cast<size_t>(rows[index].presetIndex));
+		std::sort(targets.begin(), targets.end());
+		std::string out = data;
+		for (auto it = targets.rbegin(); it != targets.rend(); ++it)
+			out = DataWithSet(out, blocks[*it], setName);
+
+		// Verify: same presets, same names, the new set on each target, line endings unchanged.
+		tinyxml2::XMLDocument before, after;
+		before.Parse(data.data(), data.size());
+		after.Parse(out.data(), out.size());
+		std::vector<std::string> namesBefore;
+		for (auto* p = before.FirstChildElement("SliderPresets")->FirstChildElement("Preset"); p; p = p->NextSiblingElement("Preset"))
+			namesBefore.push_back(p->Attribute("name") ? p->Attribute("name") : "");
+		bool ok = VerifyPresetData(out, namesBefore.size(), &namesBefore, error) && CountCR(out) == CountCR(data);
+		if (ok) {
+			size_t i = 0;
+			for (auto* p = after.FirstChildElement("SliderPresets")->FirstChildElement("Preset"); p; p = p->NextSiblingElement("Preset"), i++)
+				if (std::binary_search(targets.begin(), targets.end(), i))
+					ok = ok && p->Attribute("set") && setName == p->Attribute("set");
+		}
+		if (!ok) {
+			fail("check before writing failed" + (error.empty() ? wxString() : ": " + wxString::FromUTF8(error)));
+			continue;
+		}
+		if (!WriteFileSafely(path, out, true, error)) {
+			fail(wxString::FromUTF8(error));
+			continue;
+		}
+		(*written)++;
+
+		std::vector<LogEntry> log;
+		for (size_t index : indices)
+			log.push_back({folderU8, U8(file), U8(rows[index].presetName), U8(file), "", false, "set: " + setName});
+		AppendLog(logPath, log);
+	}
+	return errors;
 }

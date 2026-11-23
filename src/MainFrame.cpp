@@ -38,6 +38,7 @@ const char* const kDefaultBody = "CBBE 3BBB Body Amazing";
 const int kIdCategoryFirst = wxID_HIGHEST + 100;
 const int kIdCategoryClear = kIdCategoryFirst + 9;
 const int kIdDelete = kIdCategoryFirst + 10;
+const int kIdBodyFirst = kIdCategoryFirst + 20; // One per body in the dropdown
 
 enum StatusField { StatusSummary, StatusPreview, StatusGame };
 
@@ -99,7 +100,8 @@ MainFrame::MainFrame()
 
 	preview = new PreviewTab(notebook);
 	preview->SetRows(&rows);
-	preview->onDelete = [this](size_t row) { DeleteFilesOf({row}); };
+	preview->onDelete = [this](const std::vector<size_t>& selected) { DeleteFilesOf(selected); };
+	preview->onContextMenu = [this](wxWindow* where, const std::vector<size_t>& selected) { ShowRowMenu(where, selected); };
 	preview->onStatus = [this](const wxString& text) { SetStatusText(text, StatusPreview); };
 	notebook->AddPage(preview, "Preview");
 
@@ -476,39 +478,61 @@ void MainFrame::OnColumnClick(wxListEvent& event) {
 	FillList();
 }
 
-// Right-click: set the category of every selected CBBE preset at once, or recycle the selected files.
+// Right-click on the Presets list.
 void MainFrame::OnListContextMenu(wxContextMenuEvent&) {
-	const std::vector<size_t> all = SelectedRows();
+	ShowRowMenu(presetList, SelectedRows());
+}
+
+// The right-click menu of both tabs: set the category of the selected CBBE presets, set the body
+// (writes set=) of the selected Unknown presets, or recycle the selected files.
+void MainFrame::ShowRowMenu(wxWindow* where, const std::vector<size_t>& all) {
 	if (all.empty())
 		return;
-	std::vector<size_t> selected;
-	for (size_t index : all)
-		if (IsSortable(rows[index]))
-			selected.push_back(index);
+	std::vector<size_t> sortable, unknown;
 	std::set<wxString> files;
-	for (size_t index : all)
-		files.insert(rows[index].fileName);
+	for (size_t index : all) {
+		if (index >= rows.size())
+			continue;
+		const PresetRow& row = rows[index];
+		if (IsSortable(row))
+			sortable.push_back(index);
+		if (row.bodyType == BodyType::Unknown && row.presetIndex >= 0 &&
+			(row.status == PresetStatus::OK || row.status == PresetStatus::MultiBody))
+			unknown.push_back(index);
+		files.insert(row.fileName);
+	}
 
 	wxMenu menu;
-	if (!selected.empty()) {
-		menu.Append(wxID_NONE, wxString::Format("Set category of %zu CBBE presets:", selected.size()))->Enable(false);
+	if (!sortable.empty()) {
+		menu.Append(wxID_NONE, wxString::Format("Set category of %zu CBBE presets:", sortable.size()))->Enable(false);
 		for (int i = 0; i < 9; i++)
 			menu.Append(kIdCategoryFirst + i, kCategoryNames[i]);
 		menu.AppendSeparator();
 		menu.Append(kIdCategoryClear, "Use the sorter's category");
 		menu.AppendSeparator();
 	}
+	if (!unknown.empty() && !bodies.empty()) {
+		auto* bodyMenu = new wxMenu;
+		for (size_t i = 0; i < bodies.size(); i++)
+			bodyMenu->Append(kIdBodyFirst + static_cast<int>(i), wxString::FromUTF8(bodies[i].setName));
+		menu.AppendSubMenu(bodyMenu, wxString::Format("Set body of %zu Unknown presets (writes set=)", unknown.size()));
+		menu.AppendSeparator();
+	}
 	menu.Append(kIdDelete, wxString::Format("Delete %zu file(s) to the Recycle Bin\tDel", files.size()));
 
-	const int id = presetList->GetPopupMenuSelectionFromUser(menu);
+	const int id = where->GetPopupMenuSelectionFromUser(menu);
 	if (id == kIdDelete) {
 		DeleteFilesOf(all);
+		return;
+	}
+	if (id >= kIdBodyFirst && id < kIdBodyFirst + static_cast<int>(bodies.size())) {
+		SetBodyOf(unknown, bodies[id - kIdBodyFirst].setName);
 		return;
 	}
 	if (id < kIdCategoryFirst || id > kIdCategoryClear)
 		return;
 
-	for (size_t index : selected) {
+	for (size_t index : sortable) {
 		PresetRow& row = rows[index];
 		if (id == kIdCategoryClear) {
 			row.categorySetByUser = false;
@@ -523,6 +547,27 @@ void MainFrame::OnListContextMenu(wxContextMenuEvent&) {
 		UpdateRowItem(item, rows[static_cast<size_t>(presetList->GetItemData(item))]);
 	preview->RefreshList();
 	UpdateSummary();
+}
+
+// Writes set="<body>" into the Unknown presets' files, then rescans so they get labelled and sorted.
+void MainFrame::SetBodyOf(const std::vector<size_t>& unknown, const std::string& setName) {
+	if (folder.empty() || unknown.empty())
+		return;
+	StopSort();
+	int written = 0;
+	std::vector<wxString> errors;
+	{
+		wxBusyCursor busy;
+		errors = WritePresetSets(folder, rows, unknown, setName, settings.LogPath().ToStdWstring(), &written);
+	}
+	SetStatusText(wxString::Format("set= written in %d file(s)", written), StatusPreview);
+	if (!errors.empty()) {
+		wxString text = "These files were left as they were:";
+		for (const wxString& e : errors)
+			text += "\n- " + e;
+		wxMessageBox(text, "Set body", wxOK | wxICON_WARNING, this);
+	}
+	Scan();
 }
 
 void MainFrame::OnListKeyDown(wxListEvent& event) {

@@ -52,6 +52,13 @@ bool PreviewView::InitGL() {
 	gls.SetPerspective(true);
 	gls.SetComplexMaterialEnabled(true);
 	gls.SetPBREnabled(true);
+
+	// No waiting for the screen refresh on each SwapBuffers: with two views, two waits per frame
+	// made turning choppy. In a window the Windows compositor syncs to the screen anyway (no tearing).
+	using SwapIntervalFn = BOOL(WINAPI*)(int);
+	if (auto swapInterval = reinterpret_cast<SwapIntervalFn>(wglGetProcAddress("wglSwapIntervalEXT")))
+		swapInterval(0);
+
 	glReady = true;
 	return true;
 }
@@ -168,7 +175,7 @@ void PreviewView::SetCamera(const GLSurface::CameraState& camera) {
 	if (!glReady)
 		return;
 	gls.SetCamera(camera);
-	Refresh(false);
+	Render();
 }
 
 void PreviewView::Render() {
@@ -177,6 +184,8 @@ void PreviewView::Render() {
 	gls.RenderOneFrame();
 }
 
+// Both views draw right away, one after the other, on every camera move; neither waits for the
+// screen refresh (swap interval 0), so they stay in step.
 void PreviewView::CameraMoved() {
 	Render();
 	if (onCameraChanged)

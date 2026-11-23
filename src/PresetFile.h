@@ -15,6 +15,9 @@ struct PresetBlock {
 	bool hasName = false;
 	size_t nameStart = 0, nameEnd = 0; // The name value between its quotes
 	char quote = '"';
+	bool hasSet = false;
+	size_t setStart = 0, setEnd = 0; // The set value between its quotes
+	char setQuote = '"';
 };
 
 // False (with the reason) when the bytes can't be mapped safely, e.g. an unclosed <Preset>.
@@ -26,6 +29,9 @@ std::string BlockWithName(const std::string& data, const PresetBlock& block, con
 
 // `data` with only that block's name changed.
 std::string DataWithName(const std::string& data, const PresetBlock& block, const std::string& newName);
+
+// `data` with only that block's set attribute changed (inserted after <Preset when it has none).
+std::string DataWithSet(const std::string& data, const PresetBlock& block, const std::string& newSet);
 
 // A file holding one preset: everything before the first block + this block (renamed) + everything after the last.
 std::string SplitFile(const std::string& data, const std::vector<PresetBlock>& blocks, size_t index, const std::string& newName);

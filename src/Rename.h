@@ -43,6 +43,13 @@ struct RenameOutcome {
 	std::vector<wxString> errors; // A file with an error is left as it was
 };
 
+// Writes set="<setName>" into the given presets' files (Unknown presets assigned a body), byte-faithful:
+// only that attribute changes. Each file is checked against the scan first and verified after.
+// Returns one error per file that was left as it was; `written` counts files changed.
+std::vector<wxString> WritePresetSets(const wxString& folder, const std::vector<PresetRow>& rows,
+									  const std::vector<size_t>& which, const std::string& setName,
+									  const std::wstring& logPath, int* written);
+
 // Writes the plan. Each file is checked against the scan first, every written file is
 // verified, and every action is logged.
 RenameOutcome ApplyRename(const wxString& folder, const RenamePlan& plan, const std::vector<PresetRow>& rows,

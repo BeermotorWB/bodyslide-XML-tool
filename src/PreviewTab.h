@@ -29,14 +29,17 @@ public:
 	void RefreshList(long fallbackPosition = -1);
 	void SetModel(std::shared_ptr<const BodyModel> model);
 
-	// Del on the list: the row to send to the Recycle Bin (its whole file).
-	std::function<void(size_t row)> onDelete;
+	// Del on the list: the selected rows, whose files go to the Recycle Bin.
+	std::function<void(const std::vector<size_t>& rows)> onDelete;
+	// Right-click on the list: the same menu as the Presets tab, for the selected rows.
+	std::function<void(wxWindow* where, const std::vector<size_t>& rows)> onContextMenu;
 	// Preview notes for the status bar, e.g. missing textures.
 	std::function<void(const wxString&)> onStatus;
 
 private:
 	void ShowSelected();
 	long SelectedItem() const;
+	std::vector<size_t> SelectedRows() const;
 	void ReportWarnings();
 
 	void OnFilter(wxCommandEvent& event);

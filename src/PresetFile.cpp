@@ -161,6 +161,12 @@ bool FindPresetBlocks(const std::string& data, std::vector<PresetBlock>& blocks,
 				b.nameEnd = valueTo;
 				b.quote = q;
 			}
+			else if (attr == "set" && !b.hasSet) {
+				b.hasSet = true;
+				b.setStart = valueFrom;
+				b.setEnd = valueTo;
+				b.setQuote = q;
+			}
 			i = valueTo + 1;
 		}
 
@@ -225,6 +231,15 @@ std::string BlockWithName(const std::string& data, const PresetBlock& block, con
 
 std::string DataWithName(const std::string& data, const PresetBlock& block, const std::string& newName) {
 	return data.substr(0, block.start) + BlockWithName(data, block, newName) + data.substr(block.end);
+}
+
+std::string DataWithSet(const std::string& data, const PresetBlock& block, const std::string& newSet) {
+	std::string out = data;
+	if (block.hasSet)
+		out.replace(block.setStart, block.setEnd - block.setStart, EscapeAttr(newSet, block.setQuote));
+	else
+		out.insert(block.tagStart + 7, " set=\"" + EscapeAttr(newSet, '"') + "\"");
+	return out;
 }
 
 std::string SplitFile(const std::string& data, const std::vector<PresetBlock>& blocks, size_t index, const std::string& newName) {

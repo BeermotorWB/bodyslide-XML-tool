@@ -41,6 +41,8 @@ private:
 	void OnSortDone(int generation, std::vector<SortResult> results);
 	bool EnsureModel();
 	void DeleteFilesOf(const std::vector<size_t>& rowIndices);
+	void ShowRowMenu(wxWindow* where, const std::vector<size_t>& rowIndices);
+	void SetBodyOf(const std::vector<size_t>& unknownRows, const std::string& setName);
 
 	void FillList();
 	void UpdateRowItem(long item, const PresetRow& row);

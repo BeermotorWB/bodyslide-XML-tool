@@ -42,7 +42,7 @@ Personal tool, never distributed. Reuses BodySlide code (GPL-3.0).
 | Location | Access |
 |---|---|
 | Game folder and everything under it | read only |
-| Preset folder picked by the user | read; written only by Rename, Recycle Bin deletes, and naming nameless presets at Open |
+| Preset folder picked by the user | read; written only by Rename, Recycle Bin deletes, naming nameless presets at Open, and Set body |
 | Beside the tool's exe | ini, log |
 | `%TEMP%\bodyslide-XML-tool-res-<hash>\` | the built-in preview shaders, unpacked once per build |
 
@@ -74,6 +74,10 @@ Personal tool, never distributed. Reuses BodySlide code (GPL-3.0).
 - Shown as a label only. Only CBBE-family presets are sorted and renamed.
   Non-CBBE and Unknown presets are left untouched until the user fixes them and rescans.
   The Details column says why, e.g. `set "7SeasBlouse" isn't a body name`, `UNP body, not sorted`.
+- **Set body** (Unknown presets only): select rows on either tab, right-click → Set body → pick a body
+  from the Body list. Writes `set="<body's set name>"` into the file (byte-faithful: only that value
+  changes, or the attribute is added), verified and logged (`set: <name>`), then rescans.
+  This also clears Multi Body once a file has no Unknown presets left.
 - **Multi Body** status: a file holding both CBBE and Unknown presets. Not sorted, left alone by
   Rename until the user fixes `set=` and rescans (Unknown presets are never dropped unless the user says so).
 
@@ -122,7 +126,7 @@ strength. Exact bands and rules carried over from the previous app's working cla
   (capitals ignored) are counted and left as they are.
 - Only sorted CBBE presets are renamed. Files with an Empty, Invalid or Multi Body row are left alone.
 - The `<Preset name="...">` inside the file is changed to match the file name.
-- `set=` is never changed in this version.
+- Rename never changes `set=` (only Set body does, see "2. Body type").
 - Multi-preset files are split: one new file per CBBE preset; UNP / UBE presets in the same file
   are dropped; the original goes to the Recycle Bin (so dropped presets stay recoverable).
   If any step fails, the new files are taken back and the original stays.
@@ -145,16 +149,18 @@ The window has two tabs. **Presets**: open, sort, remediate (fix or delete non-C
   (`GLSurface`, lights and colors from BodySlide's stock `Config.xml`, its shaders).
 - The views rotate, pan and zoom together. Mouse controls as BodySlide's preview:
   left drag pans, right drag turns, wheel zooms, middle drag pans (Shift: zooms).
+  Both views draw on every camera move without waiting for the screen refresh (swap interval 0),
+  so they turn smoothly and in step.
 - Every shape of the body set is shown (e.g. `3BA`, `3BA_Anus`, `3BA_Vagina`).
 - Textured as in BodySlide: loose file under `Data\` first, then `Data\*.bsa`
   (BodySlide `GameUtil::GetArchiveFiles`). Missing textures: shown untextured, the status bar says which.
 - Preset list (Preset, Category) instead of BodySlide's Preset dropdown: click or arrow through.
   Filterable by category. Lists every OK preset; a non-CBBE preset is shown the BodySlide way
   (sliders the body has take its values, the rest stay at the body's defaults).
-- `Del` on the Preview list sends the selected preset's file to the **Recycle Bin** (the whole file
-  if it holds several presets), no prompt; the next preset gets selected.
-- Presets tab: select rows (Ctrl/Shift+click), then `Del` or right-click → Delete: their files go to
-  the Recycle Bin, no prompt. Every delete is logged (`delete`).
+- Both lists: select rows (Ctrl/Shift+click), then `Del` or right-click → Delete: their files go to
+  the **Recycle Bin** (the whole file if it holds several presets), no prompt; the next row gets
+  selected. Every delete is logged (`delete`). The views show the preset last clicked or arrowed to.
+- Right-click is the same on both tabs: set category, use the sorter's category, Set body, Delete.
 - BodySlide's shaders are built into the exe and unpacked to `%TEMP%` at start (single exe).
 - **After the MVP:** better lighting and shading than BodySlide's preview (modern shaders; the target
   GPU is fast), as its own milestone.
@@ -185,5 +191,4 @@ The window has two tabs. **Presets**: open, sort, remediate (fix or delete non-C
 - **Very important:** detect duplicate and near-identical presets (e.g. the many almost-identical
   "big boobs with giant ass" presets), to save time culling.
 - Better lighting and shading in the preview (post-MVP milestone).
-- Per-row Set picker applied at Rename.
 - Exposing sort thresholds in the UI.

@@ -38,7 +38,7 @@ PreviewTab::PreviewTab(wxWindow* parent)
 	sizer->Add(top, 0, wxEXPAND | wxALL, 6);
 
 	auto* splitter = new wxSplitterWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_LIVE_UPDATE);
-	list = new wxListCtrl(splitter, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxLC_REPORT | wxLC_SINGLE_SEL);
+	list = new wxListCtrl(splitter, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxLC_REPORT);
 	list->AppendColumn("Preset", wxLIST_FORMAT_LEFT, 220);
 	list->AppendColumn("Category", wxLIST_FORMAT_LEFT, 90);
 
@@ -68,6 +68,10 @@ PreviewTab::PreviewTab(wxWindow* parent)
 	categoryFilter->Bind(wxEVT_CHOICE, &PreviewTab::OnFilter, this);
 	list->Bind(wxEVT_LIST_ITEM_SELECTED, &PreviewTab::OnSelected, this);
 	list->Bind(wxEVT_LIST_KEY_DOWN, &PreviewTab::OnKeyDown, this);
+	list->Bind(wxEVT_CONTEXT_MENU, [this](wxContextMenuEvent&) {
+		if (onContextMenu && rows)
+			onContextMenu(list, SelectedRows());
+	});
 }
 
 void PreviewTab::SetRows(const std::vector<PresetRow>* newRows) {
@@ -89,7 +93,12 @@ void PreviewTab::SetModel(std::shared_ptr<const BodyModel> newModel) {
 	});
 }
 
+// The preset the views show: the focused item (the one last clicked or arrowed to) when it's
+// selected, otherwise the first selected one.
 long PreviewTab::SelectedItem() const {
+	const long focused = list->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_FOCUSED);
+	if (focused >= 0 && list->GetItemState(focused, wxLIST_STATE_SELECTED))
+		return focused;
 	return list->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
 }
 
@@ -179,7 +188,16 @@ void PreviewTab::OnKeyDown(wxListEvent& event) {
 		event.Skip();
 		return;
 	}
-	const long sel = SelectedItem();
-	if (onDelete && rows && sel >= 0 && static_cast<size_t>(sel) < shown.size())
-		onDelete(shown[sel]);
+	const std::vector<size_t> selected = SelectedRows();
+	if (onDelete && rows && !selected.empty())
+		onDelete(selected);
+}
+
+std::vector<size_t> PreviewTab::SelectedRows() const {
+	std::vector<size_t> selected;
+	for (long item = list->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED); item != -1;
+		 item = list->GetNextItem(item, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED))
+		if (static_cast<size_t>(item) < shown.size())
+			selected.push_back(shown[item]);
+	return selected;
 }
