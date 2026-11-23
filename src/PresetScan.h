@@ -2,6 +2,7 @@
 
 #include <wx/string.h>
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -20,6 +21,15 @@ struct PresetRow {
 	BodyType bodyType = BodyType::None;
 	PresetStatus status = PresetStatus::OK;
 	wxString details; // Why a row is Empty or Invalid
+
+	// Slider values as BodySlide reads them: value / 100, for weight 0 (small) and weight 100 (big).
+	// A slider missing here takes the slider set's default when the body is built.
+	std::map<std::string, float> small, big;
+
+	// Sort (Milestone 2)
+	wxString category;		  // Shown category; empty when the row isn't sorted
+	wxString sorterCategory;  // What the sorter said
+	bool categorySetByUser = false; // Category picked by hand, wins over the sorter
 };
 
 // Best guess from a preset's set attribute, ignoring capitals.

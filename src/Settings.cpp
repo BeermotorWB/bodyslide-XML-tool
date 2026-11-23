@@ -37,3 +37,22 @@ wxString Settings::LastFolder() const {
 void Settings::SetLastFolder(const wxString& folder) {
 	Write("LastFolder", folder);
 }
+
+wxString Settings::Body() const {
+	return Read("Body");
+}
+
+void Settings::SetBody(const wxString& setName) {
+	Write("Body", setName);
+}
+
+wxString Settings::BodySlideDir() const {
+	const wxString exe = GamePath();
+	if (exe.empty())
+		return wxString();
+	wxFileName dir = wxFileName::DirName(wxFileName(exe).GetPath());
+	dir.AppendDir("Data");
+	dir.AppendDir("CalienteTools");
+	dir.AppendDir("BodySlide");
+	return dir.GetPath();
+}

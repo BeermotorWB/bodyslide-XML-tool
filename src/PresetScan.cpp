@@ -65,12 +65,16 @@ BodyType BodyTypeFromSet(const std::string& set) {
 
 	auto has = [&upper](const char* part) { return upper.find(part) != std::string::npos; };
 
-	// UNP first: the original BHUNP release was named "BHUNP 3BBB".
+	// A set that names a CBBE body is CBBE, even with other bodies' parts grafted on
+	// ("CBBE 3BBB Body Amazing UBE Anus", "(multi) SE 3BBB Amazing (3BA Body+BHUNP+TBD)").
+	if (has("CBBE") || has("3BA"))
+		return BodyType::CBBE;
+	// Before 3BBB: the original BHUNP release was named "BHUNP 3BBB".
 	if (has("UNP")) // UNP, UUNP, BHUNP
 		return BodyType::UNP;
 	if (has("UBE"))
 		return BodyType::UBE;
-	if (has("CBBE") || has("3BA") || has("3BBB"))
+	if (has("3BBB"))
 		return BodyType::CBBE;
 	return BodyType::Unknown;
 }
@@ -144,6 +148,21 @@ std::vector<PresetRow> ScanFile(const wxString& folder, const wxString& fileName
 		}
 		else {
 			row.presetName = FromFileText(name);
+		}
+
+		// As PresetCollection::LoadPresetFile: name and size required, value / 100, a later entry wins.
+		for (const tinyxml2::XMLElement* slider = preset->FirstChildElement("SetSlider"); slider;
+			 slider = slider->NextSiblingElement("SetSlider")) {
+			const char* sliderName = slider->Attribute("name");
+			const char* size = slider->Attribute("size");
+			if (!sliderName || !size)
+				continue;
+			const float value = slider->FloatAttribute("value") / 100.0f;
+			const std::string applyTo = size;
+			if (applyTo == "small" || applyTo == "both")
+				row.small[sliderName] = value;
+			if (applyTo == "big" || applyTo == "both")
+				row.big[sliderName] = value;
 		}
 		rows.push_back(row);
 	}

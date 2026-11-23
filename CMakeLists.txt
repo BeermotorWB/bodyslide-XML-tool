@@ -20,9 +20,15 @@ add_subdirectory(external/bodyslide EXCLUDE_FROM_ALL)
 
 add_executable(bodyslide-XML-tool WIN32
 	src/App.cpp
+	src/BodyModel.cpp
+	src/Classify.cpp
 	src/MainFrame.cpp
+	src/Measure.cpp
 	src/PresetScan.cpp
+	src/SelfTest.cpp
 	src/Settings.cpp
+	src/SettingsDialog.cpp
+	src/Sorter.cpp
 	src/app.rc
 )
 target_include_directories(bodyslide-XML-tool PRIVATE src)

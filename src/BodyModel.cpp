@@ -1,0 +1,182 @@
+#include "BodyModel.h"
+
+#include "components/SliderSet.h"
+#include "utils/PlatformUtil.h"
+#include "utils/StringStuff.h"
+
+#include <NifFile.hpp>
+
+#include <wx/dir.h>
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <fstream>
+#include <set>
+
+namespace {
+
+const char* const kMuscleSliders[] = {"MuscleAbs",	   "MuscleArms",	   "MuscleButt",		"MuscleLegs",		 "MusclePecs",
+									  "MuscleBack_v2", "MuscleMoreAbs_v2", "MuscleMoreArms_v2", "MuscleMoreLegs_v2"};
+
+const char* const kFemaleBody = "meshes\\actors\\character\\character assets\\femalebody";
+
+std::string Lower(std::string s) {
+	for (char& c : s)
+		c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+	return s;
+}
+
+} // namespace
+
+std::vector<BodyEntry> FindBodies(const std::string& bodySlideDir) {
+	// Same files and order as BodySlide's outfit list (BodySlideAppOutfits.cpp); the first set with a name wins.
+	wxArrayString files;
+	const wxString setsDir = wxString::FromUTF8(bodySlideDir) + "/SliderSets";
+	if (wxDir::Exists(setsDir)) {
+		wxDir::GetAllFiles(setsDir, &files, "*.osp");
+		wxDir::GetAllFiles(setsDir, &files, "*.xml");
+	}
+
+	std::vector<BodyEntry> bodies;
+	std::set<std::string> seen;
+	for (const wxString& file : files) {
+		const std::string fileName{file.ToUTF8()};
+		SliderSetFile doc;
+		doc.Open(fileName);
+		if (doc.fail())
+			continue;
+
+		std::vector<std::string> names;
+		doc.GetSetNamesUnsorted(names, false);
+		for (const std::string& name : names) {
+			if (!seen.insert(name).second)
+				continue;
+			if (doc.IsAddOn(name))
+				continue;
+			std::string outPath;
+			doc.GetSetOutputFilePath(name, outPath);
+			std::replace(outPath.begin(), outPath.end(), '/', '\\');
+			if (Lower(outPath) == kFemaleBody)
+				bodies.push_back({name, fileName});
+		}
+	}
+	return bodies;
+}
+
+bool BodyModel::Load(const std::string& bodySlideDir, const BodyEntry& body, std::string& error) {
+	SliderSetFile doc(body.setFile);
+	if (doc.fail()) {
+		error = "Cannot read " + body.setFile;
+		return false;
+	}
+	SliderSet set;
+	if (doc.GetSet(body.setName, set) != 0) {
+		error = "Cannot read slider set '" + body.setName + "' from " + body.setFile;
+		return false;
+	}
+	set.SetBaseDataPath(bodySlideDir + PathSepStr + "ShapeData");
+
+	const std::string nifPath = set.GetInputFileName();
+	std::fstream file;
+	PlatformUtil::OpenFileStream(file, nifPath, std::ios::in | std::ios::binary);
+	nifly::NifFile nif;
+	if (!file || nif.Load(file) != 0) {
+		error = "Cannot load " + nifPath;
+		return false;
+	}
+
+	// The body's biggest shape (e.g. 3BA, not 3BA_Anus).
+	std::vector<std::string> shapeNames;
+	doc.SetShapes(body.setName, shapeNames);
+	size_t mostVerts = 0;
+	for (const std::string& name : shapeNames) {
+		auto* shape = nif.FindBlockByName<nifly::NiShape>(name);
+		std::vector<nifly::Vector3> verts;
+		if (shape && nif.GetVertsForShape(shape, verts) && verts.size() > mostVerts) {
+			mostVerts = verts.size();
+			shapeName = name;
+			base = std::move(verts);
+		}
+	}
+	if (shapeName.empty()) {
+		error = "None of the shapes of '" + body.setName + "' were found in " + nifPath;
+		return false;
+	}
+	target = set.ShapeToTarget(shapeName);
+
+	auto* shape = nif.FindBlockByName<nifly::NiShape>(shapeName);
+	std::vector<nifly::Triangle> nifTris;
+	shape->GetTriangles(nifTris);
+	tris.reserve(nifTris.size());
+	for (const auto& t : nifTris)
+		tris.push_back({t.p1, t.p2, t.p3});
+
+	set.LoadSetDiffData(diffs, shapeName);
+
+	for (size_t i = 0; i < set.size(); i++) {
+		const SliderData& data = set[i];
+		sliders.push_back(Slider::FromData(data));
+		defSmall.push_back(data.defSmallValue / 100.0f);
+		defBig.push_back(data.defBigValue / 100.0f);
+		// Materialize now, single-threaded, so later ApplyDiff calls only read.
+		for (const std::string& dataName : sliders.back().linkedDataSets)
+			diffs.GetDiffSet(dataName);
+	}
+
+	for (const char* m : kMuscleSliders) {
+		double strength = 0.0;
+		for (size_t i = 0; i < set.size(); i++) {
+			if (set[i].name != m)
+				continue;
+			const std::string dataName = set[i].TargetDataName(target);
+			if (dataName.empty())
+				continue;
+			if (auto* d = diffs.GetDiffSet(dataName))
+				for (const auto& [idx, v] : *d)
+					if (idx < base.size())
+						strength += std::fabs(v.x) + std::fabs(v.y) + std::fabs(v.z);
+		}
+		muscleStrength[m] = strength;
+		muscleTotal += strength;
+	}
+	return true;
+}
+
+std::vector<nifly::Vector3> BodyModel::Build(const std::map<std::string, float>& values, bool big) const {
+	std::vector<Slider> set = sliders;
+	for (size_t i = 0; i < set.size(); i++) {
+		auto it = values.find(set[i].name);
+		set[i].value = it != values.end() ? it->second : (big ? defBig[i] : defSmall[i]);
+	}
+	const std::vector<float> toggled = ToggledSliderValues(set);
+
+	std::vector<nifly::Vector3> verts = base;
+	for (size_t i = 0; i < set.size(); i++) {
+		const Slider& slider = set[i];
+		if (slider.zap || slider.uv)
+			continue;
+		float val = toggled[i];
+		if (slider.invert)
+			val = 1.0f - val;
+		for (const std::string& dataName : slider.linkedDataSets)
+			diffs.ApplyDiff(dataName, target, val, &verts);
+	}
+	for (size_t i = 0; i < set.size(); i++)
+		if (set[i].clamp && toggled[i] > 0)
+			for (const std::string& dataName : set[i].linkedDataSets)
+				diffs.ApplyClamp(dataName, target, &verts);
+	return verts;
+}
+
+float BodyModel::MuscleScore(const std::map<std::string, float>& values) const {
+	if (muscleTotal <= 0.0)
+		return 0.0f;
+	double sum = 0.0;
+	for (const auto& [name, strength] : muscleStrength) {
+		auto it = values.find(name);
+		const double v = it != values.end() ? it->second : 0.0;
+		sum += std::max(v, 0.0) * strength;
+	}
+	return static_cast<float>(sum / muscleTotal);
+}

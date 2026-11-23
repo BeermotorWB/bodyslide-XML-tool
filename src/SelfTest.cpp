@@ -1,0 +1,202 @@
+#include "SelfTest.h"
+
+#include "BodyModel.h"
+#include "PresetScan.h"
+#include "Settings.h"
+#include "Sorter.h"
+
+#include <chrono>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <sstream>
+
+namespace {
+
+// RFC 4180 CSV row (quoted fields, doubled quotes).
+std::vector<std::string> SplitCsv(const std::string& line) {
+	std::vector<std::string> out;
+	std::string cur;
+	bool quoted = false;
+	for (size_t i = 0; i < line.size(); i++) {
+		const char c = line[i];
+		if (quoted) {
+			if (c == '"' && i + 1 < line.size() && line[i + 1] == '"')
+				cur += '"', i++;
+			else if (c == '"')
+				quoted = false;
+			else
+				cur += c;
+		}
+		else if (c == '"')
+			quoted = true;
+		else if (c == ',')
+			out.push_back(cur), cur.clear();
+		else if (c != '\r')
+			cur += c;
+	}
+	out.push_back(cur);
+	return out;
+}
+
+struct Expected {
+	std::string category;
+	double girth[5];
+};
+
+// Keyed by original file name; the old app sorted the first preset of each file.
+std::map<std::string, Expected> ReadExpected(const std::string& path, std::string& error) {
+	std::map<std::string, Expected> out;
+	std::ifstream in(std::filesystem::u8path(path), std::ios::binary);
+	if (!in) {
+		error = "cannot open " + path;
+		return out;
+	}
+	std::string line;
+	std::getline(in, line);
+	if (line.rfind("\xEF\xBB\xBF", 0) == 0)
+		line.erase(0, 3);
+	const auto header = SplitCsv(line);
+	std::map<std::string, size_t> col;
+	for (size_t i = 0; i < header.size(); i++)
+		col[header[i]] = i;
+	for (const char* need : {"original_file", "category", "bust", "waist", "hips", "thigh", "arm"})
+		if (!col.count(need)) {
+			error = std::string("expected CSV has no column ") + need;
+			return out;
+		}
+	while (std::getline(in, line)) {
+		if (line.empty() || line == "\r")
+			continue;
+		const auto f = SplitCsv(line);
+		Expected e{f[col["category"]],
+				   {std::stod(f[col["bust"]]), std::stod(f[col["waist"]]), std::stod(f[col["hips"]]),
+					std::stod(f[col["thigh"]]), std::stod(f[col["arm"]])}};
+		out[f[col["original_file"]]] = e;
+	}
+	return out;
+}
+
+} // namespace
+
+bool RunSelfTest(const std::string& presetsDir, const std::string& expectedCsv, const std::string& reportPath) {
+	std::ostringstream rep;
+	bool pass = true;
+	auto finish = [&]() {
+		std::ofstream out(std::filesystem::u8path(reportPath), std::ios::binary);
+		out << (pass ? "PASS\n" : "FAIL\n") << rep.str();
+		return pass;
+	};
+
+	Settings settings;
+	const std::string bodySlideDir{settings.BodySlideDir().ToUTF8()};
+	const BodyEntry* body = nullptr;
+	const auto bodies = FindBodies(bodySlideDir);
+	for (const auto& b : bodies)
+		if (b.setName == "CBBE 3BBB Body Amazing")
+			body = &b;
+	if (!body) {
+		pass = false;
+		rep << "body: CBBE 3BBB Body Amazing not found under " << bodySlideDir << "\n";
+		return finish();
+	}
+
+	std::string error;
+	BodyModel model;
+	const auto t0 = std::chrono::steady_clock::now();
+	if (!model.Load(bodySlideDir, *body, error)) {
+		pass = false;
+		rep << "model: " << error << "\n";
+		return finish();
+	}
+	const auto expected = ReadExpected(expectedCsv, error);
+	if (!error.empty()) {
+		pass = false;
+		rep << "expected: " << error << "\n";
+		return finish();
+	}
+
+	const auto rows = ScanFolder(wxString::FromUTF8(presetsDir));
+	const auto t1 = std::chrono::steady_clock::now();
+	std::atomic<size_t> done{0};
+	std::atomic<bool> cancel{false};
+	const auto results = SortRows(model, rows, done, cancel);
+	const auto t2 = std::chrono::steady_clock::now();
+
+	const double tol = 0.11; // expected girths are rounded to 0.1
+	const char* names[5] = {"bust", "waist", "hips", "thigh", "arm"};
+	int matched = 0, catMismatch = 0, girthMismatch = 0, notSorted = 0, skipped = 0;
+	double maxDiff[5] = {0, 0, 0, 0, 0};
+	std::map<std::string, bool> firstOfFile;
+	for (size_t i = 0; i < rows.size(); i++) {
+		const std::string file{rows[i].fileName.ToUTF8()};
+		if (firstOfFile.count(file))
+			continue; // Only the first preset of a file is in the expected list
+		firstOfFile[file] = true;
+
+		auto it = expected.find(file);
+		if (it == expected.end())
+			continue;
+		const auto& r = results[i];
+		if (rows[i].status == PresetStatus::OK && rows[i].bodyType != BodyType::CBBE) {
+			skipped++; // Not CBBE: left unsorted by design (SPEC.md "2. Body type")
+			rep << "SKIPPED   " << file << "  (body " << BodyTypeLabel(rows[i].bodyType) << ", set \""
+				<< rows[i].setName.ToUTF8().data() << "\")\n";
+			continue;
+		}
+		if (!r.measured) {
+			notSorted++;
+			rep << "NOT SORTED  " << file << "  (status " << StatusLabel(rows[i].status) << ", body "
+				<< BodyTypeLabel(rows[i].bodyType) << ")\n";
+			continue;
+		}
+		const double got[5] = {r.features.bust, r.features.waist, r.features.hips, r.features.thigh, r.features.arm};
+		bool girthOk = true;
+		for (int k = 0; k < 5; k++) {
+			const double d = std::fabs(got[k] - it->second.girth[k]);
+			maxDiff[k] = std::max(maxDiff[k], d);
+			if (d > tol)
+				girthOk = false;
+		}
+		if (r.category != it->second.category) {
+			catMismatch++;
+			rep << "CATEGORY  " << file << "  expected " << it->second.category << ", got " << r.category << "\n";
+		}
+		if (!girthOk) {
+			girthMismatch++;
+			rep << "GIRTH     " << file;
+			for (int k = 0; k < 5; k++)
+				rep << "  " << names[k] << " " << it->second.girth[k] << "/" << got[k];
+			rep << "\n";
+		}
+		if (r.category == it->second.category && girthOk)
+			matched++;
+	}
+	int missing = 0;
+	for (const auto& [file, e] : expected)
+		if (!firstOfFile.count(file)) {
+			missing++;
+			rep << "MISSING   " << file << "\n";
+		}
+
+	pass = catMismatch == 0 && girthMismatch == 0 && notSorted == 0 && missing == 0 &&
+		   matched + skipped == static_cast<int>(expected.size());
+	std::ostringstream head;
+	head << "body: " << body->setName << " shape " << model.ShapeName() << "\n";
+	head << "expected " << expected.size() << ", matched " << matched << ", skipped (not CBBE) " << skipped
+		 << ", category mismatches " << catMismatch << ", girth mismatches " << girthMismatch << ", not sorted "
+		 << notSorted << "\n";
+	if (missing > 0)
+		head << "expected files not found in folder: " << missing << "\n";
+	head << "max girth diff:";
+	for (int k = 0; k < 5; k++)
+		head << " " << names[k] << " " << maxDiff[k];
+	head << "\n";
+	head << "load " << std::chrono::duration<double>(t1 - t0).count() << " s, sort "
+		 << std::chrono::duration<double>(t2 - t1).count() << " s\n";
+	const std::string details = rep.str();
+	rep.str("");
+	rep << head.str() << details;
+	return finish();
+}

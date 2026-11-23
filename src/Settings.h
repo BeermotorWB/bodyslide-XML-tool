@@ -22,6 +22,13 @@ public:
 	wxString LastFolder() const;
 	void SetLastFolder(const wxString& folder);
 
+	// The slider set picked in the Body dropdown (SPEC.md "Body").
+	wxString Body() const;
+	void SetBody(const wxString& setName);
+
+	// Data\CalienteTools\BodySlide beside the game executable; empty without a game.
+	wxString BodySlideDir() const;
+
 private:
 	wxString Read(const wxString& key) const;
 	void Write(const wxString& key, const wxString& value);
