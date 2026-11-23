@@ -148,6 +148,12 @@ std::vector<PresetRow> ScanFile(const wxString& folder, const wxString& fileName
 		}
 		else {
 			row.presetName = FromFileText(name);
+			// Why an OK preset won't be sorted (only CBBE presets are).
+			if (row.bodyType == BodyType::Unknown)
+				row.details = row.setName.empty() ? wxString("no set= in the preset")
+												  : wxString::Format("set \"%s\" isn't a body name", row.setName);
+			else if (row.bodyType != BodyType::CBBE)
+				row.details = wxString::Format("%s body, not sorted", BodyTypeLabel(row.bodyType));
 		}
 
 		// As PresetCollection::LoadPresetFile: name and size required, value / 100, a later entry wins.

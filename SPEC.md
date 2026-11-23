@@ -136,6 +136,8 @@ strength. Exact bands and rules carried over from the previous app's working cla
 
 ## Later / to discuss
 
+- **Very important:** detect duplicate and near-identical presets (e.g. the many almost-identical
+  "big boobs with giant ass" presets), to save time culling.
 - Multi-select (Ctrl+click) mass delete.
 - Per-row Set picker applied at Rename.
 - Exposing sort thresholds in the UI.
