@@ -20,9 +20,11 @@ class wxListEvent;
 class wxStaticText;
 class wxTextCtrl;
 
+class DuplicatesTab;
 class PreviewTab;
+struct DuplicateData;
 
-// Main window, two tabs (SPEC.md): Presets (open, sort, remediate, rename) and Preview (two views).
+// Main window, three tabs (SPEC.md): Presets (open, sort, remediate, rename), Preview, Duplicates.
 class MainFrame : public wxFrame {
 public:
 	MainFrame();
@@ -41,6 +43,10 @@ private:
 	void OnSortDone(int generation, std::vector<SortResult> results);
 	bool EnsureModel();
 	void DeleteFilesOf(const std::vector<size_t>& rowIndices);
+	// Duplicates (SPEC.md "6. Duplicates"): compared on worker threads after each sort.
+	void StartDuplicates();
+	void StopDuplicates(const wxString& why = wxString());
+	void OnDuplicatesDone(int generation, std::shared_ptr<const DuplicateData> data);
 	void ShowRowMenu(wxWindow* where, const std::vector<size_t>& rowIndices);
 	void SetBodyOf(const std::vector<size_t>& unknownRows, const std::string& setName);
 
@@ -90,4 +96,11 @@ private:
 	wxStaticText* folderLabel = nullptr;
 	wxChoice* bodyChoice = nullptr;
 	PreviewTab* preview = nullptr;
+	DuplicatesTab* duplicates = nullptr;
+	std::thread dupThread;
+	std::atomic<bool> dupCancel{false};
+	std::atomic<size_t> dupDone{0};
+	size_t dupTotal = 0;
+	int dupGeneration = 0;
+	bool comparing = false;
 };

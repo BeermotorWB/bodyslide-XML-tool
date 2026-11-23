@@ -11,3 +11,6 @@ bool RunSelfTest(const std::string& presetsDir, const std::string& expectedCsv, 
 // split originals to the Recycle Bin). Report lists the plan, the outcome and the rescan.
 bool RunRenameTest(const std::string& presetsDir, const std::string& project, const std::string& logPath,
 				   const std::string& reportPath);
+
+// Headless duplicate comparison on a folder (read only): distances, group counts per slider position.
+bool RunDuplicateTest(const std::string& presetsDir, const std::string& reportPath);

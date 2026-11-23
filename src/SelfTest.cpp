@@ -1,11 +1,13 @@
 #include "SelfTest.h"
 
 #include "BodyModel.h"
+#include "Duplicates.h"
 #include "PresetScan.h"
 #include "Rename.h"
 #include "Settings.h"
 #include "Sorter.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -259,4 +261,49 @@ bool RunRenameTest(const std::string& presetsDir, const std::string& project, co
 	for (const auto& r : ScanFolder(folder))
 		rep << StatusLabel(r.status) << " | " << r.fileName.ToUTF8().data() << " | " << r.presetName.ToUTF8().data() << "\n";
 	return finish(outcome.errors.empty());
+}
+
+bool RunDuplicateTest(const std::string& presetsDir, const std::string& reportPath) {
+	std::ostringstream rep;
+	Settings settings;
+	const std::string bodySlideDir{settings.BodySlideDir().ToUTF8()};
+	const BodyEntry* body = nullptr;
+	const auto bodies = FindBodies(bodySlideDir);
+	for (const auto& b : bodies)
+		if (b.setName == "CBBE 3BBB Body Amazing")
+			body = &b;
+	std::string error;
+	BodyModel model;
+	if (!body || !model.Load(bodySlideDir, *body, error)) {
+		std::ofstream(std::filesystem::u8path(reportPath), std::ios::binary) << "FAIL body: " << error << "\n";
+		return false;
+	}
+	const auto rows = ScanFolder(wxString::FromUTF8(presetsDir));
+	std::atomic<size_t> done{0};
+	std::atomic<bool> cancel{false};
+	const auto t0 = std::chrono::steady_clock::now();
+	const DuplicateData data = FindDuplicates(model, rows, done, cancel);
+	const auto t1 = std::chrono::steady_clock::now();
+	rep << "compared " << data.rows.size() << " presets, " << data.dist.size() << " pairs in "
+		<< std::chrono::duration<double>(t1 - t0).count() << " s, slider max " << data.sliderMax << "\n";
+	std::vector<float> sorted = data.dist;
+	std::sort(sorted.begin(), sorted.end());
+	for (double q : {0.0, 0.001, 0.01, 0.02, 0.1, 0.5, 1.0})
+		rep << "  pair distance at " << q * 100 << "%: " << sorted[std::min(sorted.size() - 1, size_t(q * sorted.size()))] << "\n";
+	for (int pct : {0, 5, 10, 25, 50, 100}) {
+		const auto groups = GroupDuplicates(data, data.sliderMax * pct / 100.0f);
+		size_t members = 0, biggest = 0;
+		for (const auto& g : groups)
+			members += g.size(), biggest = std::max(biggest, g.size());
+		rep << "slider " << pct << "%: " << groups.size() << " groups, " << members << " presets, biggest " << biggest << "\n";
+		if (pct == 10)
+			for (size_t g = 0; g < std::min<size_t>(groups.size(), 8); g++) {
+				rep << "    group " << g + 1 << ":";
+				for (size_t m : groups[g])
+					rep << " [" << rows[data.rows[m]].presetName.ToUTF8().data() << "]";
+				rep << "\n";
+			}
+	}
+	std::ofstream(std::filesystem::u8path(reportPath), std::ios::binary) << "DONE\n" << rep.str();
+	return true;
 }

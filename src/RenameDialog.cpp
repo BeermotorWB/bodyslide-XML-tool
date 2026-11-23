@@ -1,5 +1,7 @@
 #include "RenameDialog.h"
 
+#include "Theme.h"
+
 #include <wx/button.h>
 #include <wx/listctrl.h>
 #include <wx/sizer.h>
@@ -30,7 +32,7 @@ RenameDialog::RenameDialog(wxWindow* parent, const RenamePlan& plan)
 		for (const wxString& p : plan.problems)
 			text += "\n  - " + p;
 		auto* problems = new wxStaticText(this, wxID_ANY, text);
-		problems->SetForegroundColour(*wxRED);
+		problems->SetForegroundColour(Theme::ProblemText());
 		sizer->Add(problems, 0, wxLEFT | wxRIGHT | wxBOTTOM, 10);
 	}
 
@@ -48,7 +50,7 @@ RenameDialog::RenameDialog(wxWindow* parent, const RenamePlan& plan)
 		list->SetItem(index, 3, item.newFile);
 		list->SetItem(index, 4, item.byUser ? item.category + " (set by you)" : item.category);
 		if (item.action == RenameAction::Drop || item.action == RenameAction::Recycle)
-			list->SetItemTextColour(index, wxColour(128, 128, 128));
+			list->SetItemTextColour(index, Theme::EmptyText());
 		index++;
 	}
 	sizer->Add(list, 1, wxEXPAND | wxLEFT | wxRIGHT, 10);

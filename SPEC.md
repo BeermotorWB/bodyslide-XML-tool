@@ -19,7 +19,7 @@ Personal tool, never distributed. Reuses BodySlide code (GPL-3.0).
 ## Game data
 
 - First run: file picker for the game executable (`SkyrimSE.exe`). Saved in the ini.
-  Changed later in **File → Settings** (game executable only for now), so the ini is never hand-edited.
+  Changed later in **File → Settings** (game executable and Appearance), so the ini is never hand-edited.
 - All paths come from the `Data\` folder beside it. BodySlide folder: `Data\CalienteTools\BodySlide\`.
 - Everything under the game folder is **read only**. The tool never writes there.
 - If a required file is missing, show which file and where it looked.
@@ -165,6 +165,34 @@ The window has two tabs. **Presets**: open, sort, remediate (fix or delete non-C
 - **After the MVP:** better lighting and shading than BodySlide's preview (modern shaders; the target
   GPU is fast), as its own milestone.
 
+## 6. Duplicates
+
+A third tab, **Duplicates**, for finding duplicate and near-identical presets (e.g. the many
+almost-identical "big boobs with giant ass" presets) and culling them by hand.
+
+- Only sorted CBBE presets are compared. Only the folder the user opened is read; never the game's
+  `SliderPresets` unless the user opens that folder.
+- "The same" = they **look** the same: each preset is built on the body (measured shape, weight 0 and
+  100) and every pair is compared by the mean distance between matching vertices (about 3000 sampled
+  vertices), weight 0 and 100 averaged, in game units. Runs on all cores after each sort; cleared and
+  run again after Rescan, delete or a body change.
+- **How close** slider from "copies" to "look-alikes"; groups update while dragging. Its range is the
+  closest 2% of all pairs; default 10% of that range.
+- A group only holds presets that are all within the limit of each other (no chaining).
+- Groups biggest first; members in file order. Columns: Group, Preset, Category, Gap (distance to the
+  group's first preset).
+- Two views side by side: the clicked preset (left) and its group's first preset (right), at the
+  weight picked with the Weight 0 / Weight 100 switch; cameras move together.
+- `Del` and right-click as on the other tabs.
+
+## Appearance
+
+- Light / dark the same way BodySlide does it (`wxApp::SetAppearance` at start): File → Settings →
+  Appearance: System / Light / **Dark** (default), saved in the ini, applied at the next start.
+- The app's own colours (Invalid, Multi Body, set by you, duplicate group shading, problems text) have
+  a light and a dark version (`src/Theme.*`). The 3D view background is BodySlide's light grey in
+  light mode and dark grey in dark mode.
+
 ## Technical
 
 - C++ / wxWidgets / CMake / vcpkg, the same stack as BodySlide, so its code drops in as is.
@@ -185,10 +213,12 @@ The window has two tabs. **Presets**: open, sort, remediate (fix or delete non-C
   body-type labels, split, rename, no crashes. The user judges its categories in preview.
   Rename runs headless on a **scratch copy** only:
   `bodyslide-XML-tool.exe --renametest <dir> --project <name> --log <csv> --report <file>`.
+- **Duplicates** (read only): `bodyslide-XML-tool.exe --dupetest <dir> --report <file>` reports pair
+  distances and group counts at several slider positions.
 
 ## Later / to discuss
 
-- **Very important:** detect duplicate and near-identical presets (e.g. the many almost-identical
-  "big boobs with giant ass" presets), to save time culling.
+- Duplicates tab as a collapsible tree (next). If the tree doesn't work out, go back to the flat list
+  and make the dark-mode group shading a brighter blue.
 - Better lighting and shading in the preview (post-MVP milestone).
 - Exposing sort thresholds in the UI.

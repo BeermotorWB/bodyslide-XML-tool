@@ -1,11 +1,14 @@
 #include "MainFrame.h"
 
+#include "Duplicates.h"
+#include "DuplicatesTab.h"
 #include "GameSetup.h"
 #include "PresetFile.h"
 #include "PreviewTab.h"
 #include "Rename.h"
 #include "RenameDialog.h"
 #include "SettingsDialog.h"
+#include "Theme.h"
 
 #include <wx/button.h>
 #include <wx/choice.h>
@@ -105,6 +108,12 @@ MainFrame::MainFrame()
 	preview->onStatus = [this](const wxString& text) { SetStatusText(text, StatusPreview); };
 	notebook->AddPage(preview, "Preview");
 
+	duplicates = new DuplicatesTab(notebook);
+	duplicates->SetRows(&rows);
+	duplicates->onDelete = [this](const std::vector<size_t>& selected) { DeleteFilesOf(selected); };
+	duplicates->onContextMenu = [this](wxWindow* where, const std::vector<size_t>& selected) { ShowRowMenu(where, selected); };
+	notebook->AddPage(duplicates, "Duplicates");
+
 	CreateStatusBar(3);
 	const int widths[3] = {-3, -3, -2};
 	SetStatusWidths(3, widths);
@@ -135,6 +144,7 @@ MainFrame::MainFrame()
 
 MainFrame::~MainFrame() {
 	StopSort();
+	StopDuplicates();
 }
 
 // SPEC.md "Game data": the game executable is picked on first run and saved in the ini.
@@ -218,6 +228,7 @@ void MainFrame::Scan() {
 	if (folder.empty())
 		return;
 	StopSort();
+	StopDuplicates("Comparing after sorting...");
 
 	// Categories set by hand survive a Rescan while the file and preset name stay the same.
 	std::map<std::pair<wxString, wxString>, wxString> byUser;
@@ -260,6 +271,8 @@ bool MainFrame::EnsureModel() {
 		model.reset();
 		modelBody.clear();
 		preview->SetModel(nullptr);
+		duplicates->SetModel(nullptr);
+		StopDuplicates("No body loaded");
 		wxMessageBox("The body could not be loaded, so nothing can be sorted or previewed.\n\n" + wxString::FromUTF8(error),
 					 "bodyslide-XML-tool", wxOK | wxICON_WARNING, this);
 		return false;
@@ -267,6 +280,8 @@ bool MainFrame::EnsureModel() {
 	model = loaded;
 	modelBody = body.setName;
 	preview->SetModel(model);
+	duplicates->SetModel(model);
+	StopDuplicates("Comparing after sorting...");
 	return true;
 }
 
@@ -310,7 +325,8 @@ void MainFrame::StopSort() {
 		sortThread.join();
 	}
 	sorting = false;
-	progressTimer.Stop();
+	if (!comparing)
+		progressTimer.Stop();
 }
 
 void MainFrame::OnSortDone(int generation, std::vector<SortResult> results) {
@@ -328,6 +344,7 @@ void MainFrame::OnSortDone(int generation, std::vector<SortResult> results) {
 	if (sortColumn == ColCategory)
 		SortOrder();
 	FillList();
+	StartDuplicates();
 }
 
 void MainFrame::FillList() {
@@ -341,6 +358,7 @@ void MainFrame::FillList() {
 	}
 	presetList->Thaw();
 	preview->RefreshList();
+	duplicates->RefreshList();
 	UpdateSummary();
 }
 
@@ -348,13 +366,13 @@ void MainFrame::UpdateRowItem(long item, const PresetRow& row) {
 	for (int col = ColPreset; col < ColCount; col++)
 		presetList->SetItem(item, col, ColumnText(row, col));
 	if (row.status == PresetStatus::Invalid)
-		presetList->SetItemTextColour(item, *wxRED);
+		presetList->SetItemTextColour(item, Theme::InvalidText());
 	else if (row.status == PresetStatus::MultiBody)
-		presetList->SetItemTextColour(item, wxColour(200, 100, 0));
+		presetList->SetItemTextColour(item, Theme::MultiBodyText());
 	else if (row.status == PresetStatus::Empty)
-		presetList->SetItemTextColour(item, wxColour(128, 128, 128));
+		presetList->SetItemTextColour(item, Theme::EmptyText());
 	else if (row.categorySetByUser)
-		presetList->SetItemTextColour(item, *wxBLUE);
+		presetList->SetItemTextColour(item, Theme::SetByUserText());
 	else
 		presetList->SetItemTextColour(item, presetList->GetTextColour());
 }
@@ -435,8 +453,14 @@ void MainFrame::OnRescan(wxCommandEvent&) {
 }
 
 void MainFrame::OnSettings(wxCommandEvent&) {
-	SettingsDialog dlg(this, settings.GamePath());
-	if (dlg.ShowModal() != wxID_OK || dlg.GamePath() == settings.GamePath())
+	SettingsDialog dlg(this, settings.GamePath(), settings.Appearance());
+	if (dlg.ShowModal() != wxID_OK)
+		return;
+	if (!dlg.Appearance().IsSameAs(settings.Appearance(), false)) {
+		settings.SetAppearance(dlg.Appearance());
+		wxMessageBox("The new appearance takes effect the next time the tool starts.", "Settings", wxOK | wxICON_INFORMATION, this);
+	}
+	if (dlg.GamePath() == settings.GamePath())
 		return;
 	StopSort();
 	settings.SetGamePath(dlg.GamePath());
@@ -546,6 +570,7 @@ void MainFrame::ShowRowMenu(wxWindow* where, const std::vector<size_t>& all) {
 	for (long item = 0; item < presetList->GetItemCount(); item++)
 		UpdateRowItem(item, rows[static_cast<size_t>(presetList->GetItemData(item))]);
 	preview->RefreshList();
+	duplicates->RefreshList();
 	UpdateSummary();
 }
 
@@ -587,6 +612,7 @@ void MainFrame::DeleteFilesOf(const std::vector<size_t>& rowIndices) {
 		return;
 	const bool wasSorting = sorting;
 	StopSort();
+	StopDuplicates("Comparing again...");
 
 	std::set<wxString> files;
 	for (size_t index : rowIndices)
@@ -630,6 +656,8 @@ void MainFrame::DeleteFilesOf(const std::vector<size_t>& rowIndices) {
 	}
 	if (wasSorting)
 		StartSort();
+	else
+		StartDuplicates();
 
 	SetStatusText(wxString::Format("%zu file(s) sent to the Recycle Bin", deleted.size()), StatusPreview);
 	if (!failed.empty()) {
@@ -642,6 +670,56 @@ void MainFrame::DeleteFilesOf(const std::vector<size_t>& rowIndices) {
 
 void MainFrame::OnProgressTimer(wxTimerEvent&) {
 	UpdateSummary();
+	if (comparing)
+		duplicates->SetData(nullptr, wxString::Format("Comparing %zu / %zu presets...", dupDone.load(), dupTotal));
+}
+
+void MainFrame::StartDuplicates() {
+	StopDuplicates();
+	size_t total = 0;
+	for (const PresetRow& row : rows)
+		total += IsSortable(row);
+	if (!model || total < 2) {
+		duplicates->SetData(nullptr, !model ? wxString("No body loaded") : wxString("Fewer than 2 CBBE presets to compare"));
+		return;
+	}
+	const int generation = ++dupGeneration;
+	dupCancel = false;
+	dupDone = 0;
+	dupTotal = total;
+	comparing = true;
+	progressTimer.Start(200);
+	duplicates->SetData(nullptr, wxString::Format("Comparing %zu presets...", total));
+
+	dupThread = std::thread([this, generation, rowsCopy = rows, useModel = model]() {
+		auto data = std::make_shared<DuplicateData>(FindDuplicates(*useModel, rowsCopy, dupDone, dupCancel));
+		if (dupCancel)
+			return;
+		CallAfter([this, generation, data]() { OnDuplicatesDone(generation, data); });
+	});
+}
+
+// Stops a comparison and drops the old result: its row numbers would no longer match the list.
+void MainFrame::StopDuplicates(const wxString& why) {
+	if (dupThread.joinable()) {
+		dupCancel = true;
+		dupThread.join();
+	}
+	comparing = false;
+	++dupGeneration;
+	if (duplicates)
+		duplicates->SetData(nullptr, why.empty() ? wxString("Comparing...") : why);
+}
+
+void MainFrame::OnDuplicatesDone(int generation, std::shared_ptr<const DuplicateData> data) {
+	if (generation != dupGeneration)
+		return;
+	if (dupThread.joinable())
+		dupThread.join();
+	comparing = false;
+	if (!sorting)
+		progressTimer.Stop();
+	duplicates->SetData(data);
 }
 
 void MainFrame::UpdateRenameButton() {

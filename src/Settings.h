@@ -33,6 +33,10 @@ public:
 	wxString ProjectName() const;
 	void SetProjectName(const wxString& name);
 
+	// Light / dark look like BodySlide's: "System", "Light" or "Dark" (default Dark); applies at the next start.
+	wxString Appearance() const;
+	void SetAppearance(const wxString& appearance);
+
 	// CSV log beside the exe.
 	wxString LogPath() const;
 

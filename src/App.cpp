@@ -1,6 +1,8 @@
 #include "GameSetup.h"
 #include "MainFrame.h"
 #include "SelfTest.h"
+#include "Settings.h"
+#include "Theme.h"
 
 #include "utils/ConfigurationManager.h"
 
@@ -17,8 +19,9 @@ public:
 	bool OnInit() override {
 		if (!wxApp::OnInit())
 			return false;
-		if (!selfTestDir.empty() || !renameTestDir.empty())
+		if (!selfTestDir.empty() || !renameTestDir.empty() || !dupeTestDir.empty())
 			return true; // Headless; runs in OnRun
+		Theme::Apply(*this, Settings().Appearance()); // As BodySlide: before any window
 		InstallLogCollector(); // BodySlide's code logs warnings (e.g. missing textures); no pop-ups
 		wxInitAllImageHandlers();
 		auto* frame = new MainFrame;
@@ -36,6 +39,7 @@ public:
 		parser.AddOption("", "renametest", "Open, sort and rename the presets in this scratch folder, then exit");
 		parser.AddOption("", "project", "Project name for --renametest");
 		parser.AddOption("", "log", "Log CSV for --renametest");
+		parser.AddOption("", "dupetest", "Compare the presets in this folder for duplicates (read only), then exit");
 	}
 
 	bool OnCmdLineParsed(wxCmdLineParser& parser) override {
@@ -47,10 +51,13 @@ public:
 		parser.Found("renametest", &renameTestDir);
 		parser.Found("project", &project);
 		parser.Found("log", &logPath);
+		parser.Found("dupetest", &dupeTestDir);
 		return true;
 	}
 
 	int OnRun() override {
+		if (!dupeTestDir.empty())
+			return RunDuplicateTest(dupeTestDir.ToUTF8().data(), reportPath.ToUTF8().data()) ? 0 : 1;
 		if (!renameTestDir.empty())
 			return RunRenameTest(renameTestDir.ToUTF8().data(), project.ToUTF8().data(), logPath.ToUTF8().data(),
 								 reportPath.ToUTF8().data())
@@ -63,7 +70,7 @@ public:
 
 private:
 	wxString selfTestDir, expectedCsv, reportPath;
-	wxString renameTestDir, project, logPath;
+	wxString renameTestDir, project, logPath, dupeTestDir;
 };
 
 wxIMPLEMENT_APP(App);

@@ -54,6 +54,15 @@ void Settings::SetProjectName(const wxString& name) {
 	Write("ProjectName", name);
 }
 
+wxString Settings::Appearance() const {
+	const wxString value = Read("Appearance");
+	return value.empty() ? wxString("Dark") : value;
+}
+
+void Settings::SetAppearance(const wxString& appearance) {
+	Write("Appearance", appearance);
+}
+
 wxString Settings::LogPath() const {
 	wxFileName log(wxStandardPaths::Get().GetExecutablePath());
 	log.SetName(log.GetName() + "-log");

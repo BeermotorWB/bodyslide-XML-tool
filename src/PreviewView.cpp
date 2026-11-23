@@ -1,6 +1,7 @@
 #include "PreviewView.h"
 
 #include "BodyModel.h"
+#include "Theme.h"
 
 #include "files/GameDataStream.h"
 #include "utils/ConfigurationManager.h"
@@ -48,7 +49,8 @@ bool PreviewView::InitGL() {
 	gls.SetStartingView(Vector3(0.0f, -5.0f, -15.0f), Vector3(15.0f, 0.0f, 0.0f), w, h, 65.0);
 	gls.SetVertexColors(true);
 	gls.UpdateLights(15, 100, 0, 0, 0, Vector3(-1.0f, 0.1f, 1.0f), Vector3(1.0f, 0.1f, 1.0f), Vector3(0.0f, 0.2f, -1.0f));
-	gls.SetBackgroundColor(Vector3(210 / 255.0f, 210 / 255.0f, 210 / 255.0f));
+	const wxColour bg = Theme::PreviewBackground(); // BodySlide's light grey, or dark grey in dark mode
+	gls.SetBackgroundColor(Vector3(bg.Red() / 255.0f, bg.Green() / 255.0f, bg.Blue() / 255.0f));
 	gls.SetPerspective(true);
 	gls.SetComplexMaterialEnabled(true);
 	gls.SetPBREnabled(true);

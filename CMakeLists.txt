@@ -31,6 +31,8 @@ add_executable(bodyslide-XML-tool WIN32
 	src/App.cpp
 	src/BodyModel.cpp
 	src/Classify.cpp
+	src/Duplicates.cpp
+	src/DuplicatesTab.cpp
 	src/GameSetup.cpp
 	src/MainFrame.cpp
 	src/Measure.cpp
@@ -44,6 +46,7 @@ add_executable(bodyslide-XML-tool WIN32
 	src/Settings.cpp
 	src/SettingsDialog.cpp
 	src/Sorter.cpp
+	src/Theme.cpp
 	src/app.rc
 	"${CMAKE_CURRENT_BINARY_DIR}/EmbeddedRes.cpp"
 )
