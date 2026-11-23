@@ -55,6 +55,7 @@ private:
 	GLSurface gls;
 	bool glReady = false;
 	bool glFailed = false;
+	bool sizeChanged = false; // Applied at the next draw, so hidden views skip resize work
 	std::shared_ptr<const BodyModel> model;
 	bool meshesLoaded = false;
 	std::vector<std::vector<nifly::Vector3>> pendingVerts;

@@ -227,6 +227,11 @@ void PreviewView::SetCamera(const GLSurface::CameraState& camera) {
 void PreviewView::Render() {
 	if (!glReady)
 		return;
+	if (sizeChanged) {
+		sizeChanged = false;
+		const wxSize size = GetClientSize();
+		gls.SetSize(size.GetWidth(), size.GetHeight());
+	}
 	gls.RenderOneFrame();
 }
 
@@ -250,10 +255,12 @@ void PreviewView::OnPaint(wxPaintEvent&) {
 	Render();
 }
 
+// Only noted here: switching to this view's GL context on every resize step is slow (four views,
+// two on hidden tabs). The next draw applies it.
 void PreviewView::OnSize(wxSizeEvent& event) {
-	if (glReady)
-		gls.SetSize(event.GetSize().GetWidth(), event.GetSize().GetHeight());
-	Refresh(false);
+	sizeChanged = true;
+	if (IsShownOnScreen())
+		Refresh(false);
 	event.Skip();
 }
 

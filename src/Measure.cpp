@@ -3,9 +3,8 @@
 
 #include <algorithm>
 #include <cmath>
-#include <functional>
 #include <numeric>
-#include <unordered_map>
+#include <vector>
 
 namespace {
 
@@ -14,25 +13,83 @@ struct Pt {
 };
 using Loop = std::vector<Pt>;
 
-// Cross-section at height z: one point per mesh edge crossing z, grouped into
-// connected loops (edges joined through the triangles that cross). Loops under 8 points are dropped.
-std::vector<Loop> SliceLoops(const std::vector<nifly::Vector3>& v, const std::vector<std::array<uint16_t, 3>>& tris, double z) {
-	std::unordered_map<uint64_t, int> edgeId;
+// Edge -> point id for one slice. Open addressing with generation stamps, so it's never cleared
+// or reallocated between slices (the old std::unordered_map spent most sort time in malloc).
+class EdgeTable {
+public:
+	void Begin(size_t maxEdges) {
+		size_t cap = 1024;
+		while (cap < maxEdges * 2)
+			cap <<= 1;
+		if (cap != keys.size()) {
+			keys.assign(cap, 0);
+			vals.assign(cap, 0);
+			stamps.assign(cap, 0);
+			gen = 0;
+		}
+		if (++gen == 0) { // Wrapped: forget every old stamp
+			std::fill(stamps.begin(), stamps.end(), 0u);
+			gen = 1;
+		}
+	}
+	// The id stored for `key`, or `newId` (stored) when it's new; `added` says which.
+	int Find(uint64_t key, int newId, bool& added) {
+		const size_t mask = keys.size() - 1;
+		for (size_t i = static_cast<size_t>((key * 0x9E3779B97F4A7C15ull) >> 40) & mask;; i = (i + 1) & mask) {
+			if (stamps[i] != gen) {
+				stamps[i] = gen;
+				keys[i] = key;
+				vals[i] = newId;
+				added = true;
+				return newId;
+			}
+			if (keys[i] == key) {
+				added = false;
+				return vals[i];
+			}
+		}
+	}
+
+private:
+	std::vector<uint64_t> keys;
+	std::vector<int> vals;
+	std::vector<uint32_t> stamps;
+	uint32_t gen = 0;
+};
+
+// Per-thread buffers reused for every slice.
+struct SliceScratch {
+	EdgeTable edges;
 	std::vector<Pt> edgePt;
 	std::vector<int> parent;
+	std::vector<int> loopOf;
+};
+
+// Cross-section at height z: one point per mesh edge crossing z, grouped into
+// connected loops (edges joined through the triangles that cross). Loops under 8 points are dropped.
+// Points are numbered and placed exactly as before (first triangle to cross an edge decides its
+// direction); loops come in order of their first point.
+std::vector<Loop> SliceLoops(const std::vector<nifly::Vector3>& v, const std::vector<std::array<uint16_t, 3>>& tris, double z) {
+	thread_local SliceScratch scratch;
+	auto& edgePt = scratch.edgePt;
+	auto& parent = scratch.parent;
+	edgePt.clear();
+	parent.clear();
+	scratch.edges.Begin(tris.size() * 2);
 
 	auto edgeOf = [&](uint16_t a, uint16_t b) -> int {
 		const uint64_t key = (uint64_t(std::min(a, b)) << 16) | std::max(a, b);
-		auto [it, added] = edgeId.try_emplace(key, static_cast<int>(edgePt.size()));
+		bool added;
+		const int id = scratch.edges.Find(key, static_cast<int>(edgePt.size()), added);
 		if (added) {
 			const double za = v[a].z, zb = v[b].z;
 			const double f = (z - za) / (zb - za);
 			edgePt.push_back({v[a].x + f * (v[b].x - v[a].x), v[a].y + f * (v[b].y - v[a].y)});
-			parent.push_back(it->second);
+			parent.push_back(id);
 		}
-		return it->second;
+		return id;
 	};
-	std::function<int(int)> find = [&](int i) {
+	auto find = [&](int i) {
 		while (parent[i] != i) {
 			parent[i] = parent[parent[i]];
 			i = parent[i];
@@ -58,11 +115,19 @@ std::vector<Loop> SliceLoops(const std::vector<nifly::Vector3>& v, const std::ve
 		}
 	}
 
-	std::unordered_map<int, Loop> groups;
-	for (int i = 0; i < static_cast<int>(edgePt.size()); i++)
-		groups[find(i)].push_back(edgePt[i]);
+	auto& loopOf = scratch.loopOf;
+	loopOf.assign(edgePt.size(), -1);
+	std::vector<Loop> groups;
+	for (int i = 0; i < static_cast<int>(edgePt.size()); i++) {
+		const int root = find(i);
+		if (loopOf[root] < 0) {
+			loopOf[root] = static_cast<int>(groups.size());
+			groups.emplace_back();
+		}
+		groups[loopOf[root]].push_back(edgePt[i]);
+	}
 	std::vector<Loop> loops;
-	for (auto& [root, pts] : groups)
+	for (auto& pts : groups)
 		if (pts.size() >= 8)
 			loops.push_back(std::move(pts));
 	return loops;

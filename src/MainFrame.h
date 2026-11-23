@@ -6,6 +6,7 @@
 #include "Sorter.h"
 
 #include <wx/frame.h>
+#include <wx/itemattr.h>
 #include <wx/timer.h>
 
 #include <atomic>
@@ -15,13 +16,13 @@
 
 class wxButton;
 class wxChoice;
-class wxListCtrl;
 class wxListEvent;
 class wxStaticText;
 class wxTextCtrl;
 
 class DuplicatesTab;
 class PreviewTab;
+class VirtualList;
 struct DuplicateData;
 
 // Main window, three tabs (SPEC.md): Presets (open, sort, remediate, rename), Preview, Duplicates.
@@ -50,8 +51,11 @@ private:
 	void ShowRowMenu(wxWindow* where, const std::vector<size_t>& rowIndices);
 	void SetBodyOf(const std::vector<size_t>& unknownRows, const std::string& setName);
 
+	// Every list (Presets, Preview, Duplicates) after the rows changed.
 	void FillList();
-	void UpdateRowItem(long item, const PresetRow& row);
+	// The Presets list only, e.g. after a re-sort; selects `keepRows` (row indices) again.
+	void RefreshPresetList(const std::vector<size_t>& keepRows);
+	wxItemAttr* RowAttr(const PresetRow& row);
 	void UpdateSummary();
 	void SortOrder();
 	wxString ColumnText(const PresetRow& row, int column) const;
@@ -90,7 +94,8 @@ private:
 	bool sorting = false;
 	wxTimer progressTimer;
 
-	wxListCtrl* presetList = nullptr;
+	VirtualList* presetList = nullptr;
+	wxItemAttr attrInvalid, attrMultiBody, attrEmpty, attrSetByUser; // Row colours
 	wxButton* rescanButton = nullptr;
 	wxButton* renameButton = nullptr;
 	wxButton* sortRulesButton = nullptr;

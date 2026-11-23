@@ -161,7 +161,8 @@ The window has two tabs. **Presets**: open, sort, remediate (fix or delete non-C
 - Textured as in BodySlide: loose file under `Data\` first, then `Data\*.bsa`
   (BodySlide `GameUtil::GetArchiveFiles`). Missing textures: shown untextured, the status bar says which.
 - Preset list (Preset, Category) instead of BodySlide's Preset dropdown: click or arrow through.
-  Filterable by category. Lists every OK preset; a non-CBBE preset is shown the BodySlide way
+  Filterable by category. Click a column header to sort by it (again to reverse; blanks last; the selected
+  preset stays selected). Lists every OK preset; a non-CBBE preset is shown the BodySlide way
   (sliders the body has take its values, the rest stay at the body's defaults).
 - Both lists: select rows (Ctrl/Shift+click), then `Del` or right-click → Delete: their files go to
   the **Recycle Bin** (the whole file if it holds several presets), no prompt; the next row gets

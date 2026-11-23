@@ -4,13 +4,14 @@
 #include "Classify.h"
 #include "GameSetup.h"
 #include "PreviewView.h"
+#include "VirtualList.h"
 
 #include <wx/choice.h>
-#include <wx/listctrl.h>
 #include <wx/sizer.h>
 #include <wx/splitter.h>
 #include <wx/stattext.h>
 
+#include <algorithm>
 #include <set>
 
 namespace {
@@ -49,7 +50,13 @@ PreviewTab::PreviewTab(wxWindow* parent)
 	sizer->Add(top, 0, wxEXPAND | wxALL, 6);
 
 	auto* splitter = new wxSplitterWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_LIVE_UPDATE);
-	list = new wxListCtrl(splitter, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxLC_REPORT);
+	list = new VirtualList(splitter);
+	list->itemText = [this](long item, long col) {
+		if (!rows || item < 0 || static_cast<size_t>(item) >= shown.size())
+			return wxString();
+		const PresetRow& row = (*rows)[shown[item]];
+		return col == 0 ? row.presetName : row.category;
+	};
 	list->AppendColumn("Preset", wxLIST_FORMAT_LEFT, 220);
 	list->AppendColumn("Category", wxLIST_FORMAT_LEFT, 90);
 
@@ -78,6 +85,8 @@ PreviewTab::PreviewTab(wxWindow* parent)
 
 	categoryFilter->Bind(wxEVT_CHOICE, &PreviewTab::OnFilter, this);
 	list->Bind(wxEVT_LIST_ITEM_SELECTED, &PreviewTab::OnSelected, this);
+	list->Bind(wxEVT_LIST_ITEM_FOCUSED, &PreviewTab::OnSelected, this); // Shift+click and arrows move the focus
+	list->Bind(wxEVT_LIST_COL_CLICK, &PreviewTab::OnColumnClick, this);
 	list->Bind(wxEVT_LIST_KEY_DOWN, &PreviewTab::OnKeyDown, this);
 	list->Bind(wxEVT_CONTEXT_MENU, [this](wxContextMenuEvent&) {
 		if (onContextMenu && rows)
@@ -135,18 +144,19 @@ void PreviewTab::RefreshList(long fallbackPosition) {
 				continue;
 			shown.push_back(i);
 		}
+	SortShown();
 
-	list->Freeze();
-	list->DeleteAllItems();
+	list->ClearSelection();
+	list->Reload(static_cast<long>(shown.size()));
 	long select = -1;
-	for (long item = 0; item < static_cast<long>(shown.size()); item++) {
-		const PresetRow& row = (*rows)[shown[item]];
-		list->InsertItem(item, row.presetName);
-		list->SetItem(item, 1, row.category);
-		if (!keepFile.empty() && row.fileName == keepFile && row.presetName == keepPreset)
-			select = item;
-	}
-	list->Thaw();
+	if (!keepFile.empty())
+		for (long item = 0; item < static_cast<long>(shown.size()); item++) {
+			const PresetRow& row = (*rows)[shown[item]];
+			if (row.fileName == keepFile && row.presetName == keepPreset) {
+				select = item;
+				break;
+			}
+		}
 
 	if (select < 0 && fallbackPosition >= 0 && !shown.empty())
 		select = std::min<long>(fallbackPosition, static_cast<long>(shown.size()) - 1);
@@ -191,7 +201,48 @@ void PreviewTab::OnFilter(wxCommandEvent&) {
 }
 
 void PreviewTab::OnSelected(wxListEvent&) {
-	ShowSelected();
+	RequestShow();
+}
+
+void PreviewTab::RequestShow() {
+	if (showPending)
+		return;
+	showPending = true;
+	CallAfter([this]() {
+		showPending = false;
+		ShowSelected();
+	});
+}
+
+void PreviewTab::SortShown() {
+	if (!rows || sortColumn < 0)
+		return;
+	auto text = [this](size_t row) -> const wxString& {
+		return sortColumn == 0 ? (*rows)[row].presetName : (*rows)[row].category;
+	};
+	std::stable_sort(shown.begin(), shown.end(), [&](size_t a, size_t b) {
+		const wxString& ta = text(a);
+		const wxString& tb = text(b);
+		if (ta.empty() != tb.empty())
+			return tb.empty();
+		const int cmp = ta.CmpNoCase(tb);
+		return sortAscending ? cmp < 0 : cmp > 0;
+	});
+}
+
+// Click a column header to sort the list by it (again to reverse); the selected preset stays selected.
+void PreviewTab::OnColumnClick(wxListEvent& event) {
+	const int col = event.GetColumn();
+	if (col < 0)
+		return;
+	if (col == sortColumn)
+		sortAscending = !sortAscending;
+	else {
+		sortColumn = col;
+		sortAscending = true;
+	}
+	list->ShowSortIndicator(sortColumn, sortAscending);
+	RefreshList();
 }
 
 void PreviewTab::OnKeyDown(wxListEvent& event) {

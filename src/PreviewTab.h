@@ -12,7 +12,7 @@
 class BodyModel;
 class PreviewView;
 class wxChoice;
-class wxListCtrl;
+class VirtualList;
 class wxListEvent;
 
 // The Preview tab (SPEC.md "5. Preview & delete"): Body dropdown, a preset list (Preset, Category)
@@ -42,6 +42,10 @@ public:
 
 private:
 	void ShowSelected();
+	// Shows the selected preset once the current events are handled (a click selects and focuses).
+	void RequestShow();
+	// Orders `shown` by the clicked column (Preset or Category); blanks last, ties keep file order.
+	void SortShown();
 	long SelectedItem() const;
 	std::vector<size_t> SelectedRows() const;
 	void ReportWarnings();
@@ -49,6 +53,7 @@ private:
 	void OnFilter(wxCommandEvent& event);
 	void OnSelected(wxListEvent& event);
 	void OnKeyDown(wxListEvent& event);
+	void OnColumnClick(wxListEvent& event);
 
 	const std::vector<PresetRow>* rows = nullptr;
 	std::vector<size_t> shown; // Row index per list item
@@ -56,7 +61,10 @@ private:
 
 	wxChoice* bodyChoice = nullptr;
 	wxChoice* categoryFilter = nullptr;
-	wxListCtrl* list = nullptr;
+	VirtualList* list = nullptr;
+	int sortColumn = -1;
+	bool sortAscending = true;
+	bool showPending = false;
 	PreviewView* views[2] = {nullptr, nullptr};
 	wxChoice* lightingChoice = nullptr;
 };

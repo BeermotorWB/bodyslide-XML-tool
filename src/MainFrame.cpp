@@ -10,6 +10,7 @@
 #include "SettingsDialog.h"
 #include "SortRulesDialog.h"
 #include "Theme.h"
+#include "VirtualList.h"
 
 #include <wx/button.h>
 #include <wx/choice.h>
@@ -94,7 +95,17 @@ MainFrame::MainFrame()
 	renameRow->Add(sortRulesButton, 0);
 	leftSizer->Add(renameRow, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 6);
 
-	presetList = new wxListCtrl(left, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxLC_REPORT);
+	presetList = new VirtualList(left);
+	presetList->itemText = [this](long item, long col) {
+		return item >= 0 && static_cast<size_t>(item) < order.size() ? ColumnText(rows[order[item]], static_cast<int>(col)) : wxString();
+	};
+	presetList->itemAttr = [this](long item) {
+		return item >= 0 && static_cast<size_t>(item) < order.size() ? RowAttr(rows[order[item]]) : nullptr;
+	};
+	attrInvalid.SetTextColour(Theme::InvalidText());
+	attrMultiBody.SetTextColour(Theme::MultiBodyText());
+	attrEmpty.SetTextColour(Theme::EmptyText());
+	attrSetByUser.SetTextColour(Theme::SetByUserText());
 	presetList->AppendColumn("File", wxLIST_FORMAT_LEFT, 300);
 	presetList->AppendColumn("Preset", wxLIST_FORMAT_LEFT, 260);
 	presetList->AppendColumn("Body type", wxLIST_FORMAT_LEFT, 75);
@@ -265,8 +276,7 @@ void MainFrame::Scan() {
 		}
 	}
 	SortOrder();
-	FillList();
-	StartSort();
+	StartSort(); // Fills the lists
 }
 
 // The selected body, loaded on this thread (a tenth of a second) and shared by sorting and preview.
@@ -369,33 +379,45 @@ void MainFrame::OnSortDone(int generation, std::vector<SortResult> results) {
 }
 
 void MainFrame::FillList() {
-	presetList->Freeze();
-	presetList->DeleteAllItems();
-	for (long item = 0; item < static_cast<long>(order.size()); item++) {
-		const PresetRow& row = rows[order[item]];
-		presetList->InsertItem(item, row.fileName);
-		presetList->SetItemData(item, static_cast<long>(order[item]));
-		UpdateRowItem(item, row);
-	}
-	presetList->Thaw();
+	RefreshPresetList({});
 	preview->RefreshList();
 	duplicates->RefreshList();
 	UpdateSummary();
 }
 
-void MainFrame::UpdateRowItem(long item, const PresetRow& row) {
-	for (int col = ColPreset; col < ColCount; col++)
-		presetList->SetItem(item, col, ColumnText(row, col));
+// The list asks for the rows on screen only (VirtualList), so this is cheap for any number of rows.
+// `keepRows`: row indices to select again (taken before re-sorting `order`).
+void MainFrame::RefreshPresetList(const std::vector<size_t>& keepRows) {
+	presetList->ClearSelection();
+	presetList->Reload(static_cast<long>(order.size()));
+	if (keepRows.empty())
+		return;
+	std::vector<long> itemOf(rows.size(), -1);
+	for (size_t item = 0; item < order.size(); item++)
+		itemOf[order[item]] = static_cast<long>(item);
+	long first = -1;
+	for (size_t row : keepRows)
+		if (row < itemOf.size() && itemOf[row] >= 0) {
+			presetList->SetItemState(itemOf[row], wxLIST_STATE_SELECTED, wxLIST_STATE_SELECTED);
+			if (first < 0 || itemOf[row] < first)
+				first = itemOf[row];
+		}
+	if (first >= 0) {
+		presetList->SetItemState(first, wxLIST_STATE_FOCUSED, wxLIST_STATE_FOCUSED);
+		presetList->EnsureVisible(first);
+	}
+}
+
+wxItemAttr* MainFrame::RowAttr(const PresetRow& row) {
 	if (row.status == PresetStatus::Invalid)
-		presetList->SetItemTextColour(item, Theme::InvalidText());
-	else if (row.status == PresetStatus::MultiBody)
-		presetList->SetItemTextColour(item, Theme::MultiBodyText());
-	else if (row.status == PresetStatus::Empty)
-		presetList->SetItemTextColour(item, Theme::EmptyText());
-	else if (row.categorySetByUser)
-		presetList->SetItemTextColour(item, Theme::SetByUserText());
-	else
-		presetList->SetItemTextColour(item, presetList->GetTextColour());
+		return &attrInvalid;
+	if (row.status == PresetStatus::MultiBody)
+		return &attrMultiBody;
+	if (row.status == PresetStatus::Empty)
+		return &attrEmpty;
+	if (row.categorySetByUser)
+		return &attrSetByUser;
+	return nullptr; // The list's own colour, drawn by Windows
 }
 
 void MainFrame::UpdateSummary() {
@@ -459,9 +481,9 @@ void MainFrame::SortOrder() {
 
 std::vector<size_t> MainFrame::SelectedRows() const {
 	std::vector<size_t> out;
-	for (long item = presetList->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED); item != -1;
-		 item = presetList->GetNextItem(item, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED))
-		out.push_back(static_cast<size_t>(presetList->GetItemData(item)));
+	for (long item : presetList->SelectedItems())
+		if (static_cast<size_t>(item) < order.size())
+			out.push_back(order[item]);
 	return out;
 }
 
@@ -519,8 +541,10 @@ void MainFrame::OnColumnClick(wxListEvent& event) {
 		sortAscending = true;
 	}
 	presetList->ShowSortIndicator(sortColumn, sortAscending);
+	// Only this list changes order; the other tabs and their bodies stay as they are.
+	const std::vector<size_t> keep = SelectedRows();
 	SortOrder();
-	FillList();
+	RefreshPresetList(keep);
 }
 
 // Right-click on the Presets list.
@@ -588,8 +612,7 @@ void MainFrame::ShowRowMenu(wxWindow* where, const std::vector<size_t>& all) {
 			row.category = kCategoryNames[id - kIdCategoryFirst];
 		}
 	}
-	for (long item = 0; item < presetList->GetItemCount(); item++)
-		UpdateRowItem(item, rows[static_cast<size_t>(presetList->GetItemData(item))]);
+	presetList->Refresh(false);
 	preview->RefreshList();
 	duplicates->RefreshList();
 	UpdateSummary();
@@ -642,8 +665,8 @@ void MainFrame::DeleteFilesOf(const std::vector<size_t>& rowIndices) {
 
 	// Where the selection was, to select the next row afterwards
 	long firstItem = -1;
-	for (long item = 0; item < presetList->GetItemCount(); item++)
-		if (files.count(rows[static_cast<size_t>(presetList->GetItemData(item))].fileName)) {
+	for (long item = 0; static_cast<size_t>(item) < order.size(); item++)
+		if (files.count(rows[order[item]].fileName)) {
 			firstItem = item;
 			break;
 		}
