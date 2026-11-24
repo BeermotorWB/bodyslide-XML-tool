@@ -2,6 +2,7 @@
 
 #include "CleanNames.h"
 #include "Duplicates.h"
+#include "Undo.h"
 #include "DuplicatesTab.h"
 #include "GameSetup.h"
 #include "PresetFile.h"
@@ -67,9 +68,14 @@ MainFrame::MainFrame()
 	fileMenu->Append(wxID_PREFERENCES, "&Settings...");
 	fileMenu->AppendSeparator();
 	fileMenu->Append(wxID_EXIT, "E&xit");
+	auto* editMenu = new wxMenu;
+	editMenu->Append(wxID_UNDO, "&Undo\tCtrl+Z");
+	editMenu->Append(wxID_REDO, "&Redo\tCtrl+Y");
 	auto* menuBar = new wxMenuBar;
 	menuBar->Append(fileMenu, "&File");
+	menuBar->Append(editMenu, "&Edit");
 	SetMenuBar(menuBar);
+	UpdateUndoMenu();
 
 	// SPEC.md: two tabs. Presets: open, sort, remediate, rename. Preview: the two views.
 	auto* notebook = new wxNotebook(this, wxID_ANY);
@@ -169,6 +175,8 @@ MainFrame::MainFrame()
 	Bind(wxEVT_BUTTON, &MainFrame::OnRescan, this, wxID_REFRESH);
 	Bind(wxEVT_MENU, &MainFrame::OnSettings, this, wxID_PREFERENCES);
 	Bind(wxEVT_MENU, &MainFrame::OnExit, this, wxID_EXIT);
+	Bind(wxEVT_MENU, [this](wxCommandEvent&) { OnUndoRedo(true); }, wxID_UNDO);
+	Bind(wxEVT_MENU, [this](wxCommandEvent&) { OnUndoRedo(false); }, wxID_REDO);
 	Bind(wxEVT_TIMER, &MainFrame::OnProgressTimer, this);
 	bodyChoice->Bind(wxEVT_CHOICE, &MainFrame::OnBodyChanged, this);
 	preview->BodyChoice()->Bind(wxEVT_CHOICE, &MainFrame::OnBodyChanged, this);
@@ -264,6 +272,10 @@ void MainFrame::OpenFolder() {
 	GetMenuBar()->Enable(wxID_REFRESH, true);
 	StopSort();
 	rows.clear(); // Another folder: nothing carries over
+	undoSteps.clear();
+	redoSteps.clear();
+	snapshot.clear();
+	UpdateUndoMenu();
 	duplicates->ResetScale();
 	Scan();
 }
@@ -275,10 +287,8 @@ void MainFrame::Scan() {
 	StopDuplicates("Comparing after sorting...");
 
 	// Categories set by hand survive a Rescan while the file and preset name stay the same.
-	std::map<std::pair<wxString, wxString>, wxString> byUser;
-	for (const PresetRow& row : rows)
-		if (row.categorySetByUser)
-			byUser[{row.fileName, row.presetName}] = row.category;
+	// After an undo or redo they are the step's own instead.
+	const HandCategories byUser = restoreCategories ? *restoreCategories : HandCategoriesOf(rows);
 	{
 		wxBusyCursor busy;
 		rows = ScanFolder(folder, settings.LogPath().ToStdWstring());
@@ -674,6 +684,7 @@ void MainFrame::ShowRowMenu(wxWindow* where, const std::vector<size_t>& all) {
 	if (id < kIdCategoryFirst || id > kIdCategoryClear)
 		return;
 
+	BeginStep(false);
 	for (size_t index : sortable) {
 		PresetRow& row = rows[index];
 		if (id == kIdCategoryClear) {
@@ -685,6 +696,10 @@ void MainFrame::ShowRowMenu(wxWindow* where, const std::vector<size_t>& all) {
 			row.category = kCategoryNames[id - kIdCategoryFirst];
 		}
 	}
+	EndStep(wxString::Format("%s (%zu presets)",
+							 id == kIdCategoryClear ? wxString("Use the sorter's category")
+													: wxString("Set category ") + kCategoryNames[id - kIdCategoryFirst],
+							 sortable.size()));
 	presetList->Refresh(false);
 	preview->RefreshList();
 	duplicates->RefreshList();
@@ -696,12 +711,14 @@ void MainFrame::SetBodyOf(const std::vector<size_t>& unknown, const std::string&
 	if (folder.empty() || unknown.empty())
 		return;
 	StopSort();
+	BeginStep(true);
 	int written = 0;
 	std::vector<wxString> errors;
 	{
 		wxBusyCursor busy;
 		errors = WritePresetSets(folder, rows, unknown, setName, settings.LogPath().ToStdWstring(), &written);
 	}
+	EndStep(wxString::Format("Set body (%d files)", written));
 	SetStatusText(wxString::Format("set= written in %d file(s)", written), StatusPreview);
 	if (!errors.empty()) {
 		wxString text = "These files were left as they were:";
@@ -718,6 +735,7 @@ void MainFrame::CleanNamesOf(const std::vector<size_t>& selected, NameJob job) {
 	if (folder.empty() || selected.empty())
 		return;
 	StopSort();
+	BeginStep(true);
 	const std::wstring logPath = settings.LogPath().ToStdWstring();
 	CleanOutcome outcome;
 	{
@@ -748,6 +766,7 @@ void MainFrame::CleanNamesOf(const std::vector<size_t>& selected, NameJob job) {
 	const char* done = job == NameJob::CleanFileName		? "%d file name(s) cleaned"
 					   : job == NameJob::PresetNameFromFile ? "Preset names set in %d file(s)"
 															: "%d file(s) split";
+	EndStep(wxString::Format("%s (%d files)", title, outcome.changed));
 	SetStatusText(wxString::Format(done, outcome.changed), StatusPreview);
 	if (!outcome.errors.empty()) {
 		wxString text = "These files were left as they were:";
@@ -816,9 +835,11 @@ void MainFrame::RenameOneFile(const wxString& oldFile, const wxString& newFile) 
 		return;
 	}
 	// Sorting works on copies of the rows in memory, so it can keep running until the rescan.
+	BeginStep(true);
 	std::string error;
 	if (!MoveFileOnly(wxFileName(folder, oldFile).GetFullPath().ToStdWstring(),
 					  wxFileName(folder, newFile).GetFullPath().ToStdWstring(), error)) {
+		EndStep(wxString()); // Nothing changed: no step
 		wxMessageBox("Windows refused the name:\n" + newFile + "\n\n" + wxString::FromUTF8(error), "Rename file",
 					 wxOK | wxICON_WARNING, this);
 		return;
@@ -832,8 +853,120 @@ void MainFrame::RenameOneFile(const wxString& oldFile, const wxString& newFile) 
 			row.fileName = newFile; // Categories set by hand carry over the rescan
 		}
 	AppendLog(settings.LogPath().ToStdWstring(), log);
+	EndStep("Rename file " + oldFile);
 	SetStatusText("Renamed to " + newFile, StatusPreview);
 	Scan();
+}
+
+// SPEC.md "8. Undo". Before an action: what the folder holds (only with `files`) and the categories set by hand.
+void MainFrame::BeginStep(bool files) {
+	stepFiles = files && !folder.empty();
+	if (stepFiles) {
+		wxBusyCursor busy;
+		snapshot = TakeSnapshot(folder, &snapshot); // Unchanged files come from memory
+	}
+	stepCategories = HandCategoriesOf(rows);
+}
+
+// After the action, before any rescan: keeps what changed as one step (nothing changed: no step).
+void MainFrame::EndStep(const wxString& label) {
+	UndoStep step;
+	step.label = label;
+	step.categoriesBefore = std::move(stepCategories);
+	step.categoriesAfter = HandCategoriesOf(rows);
+	if (stepFiles) {
+		FolderSnapshot after;
+		{
+			wxBusyCursor busy;
+			after = TakeSnapshot(folder, &snapshot);
+		}
+		step.files = DiffSnapshots(snapshot, after);
+		snapshot = std::move(after);
+	}
+	stepFiles = false;
+	stepCategories.clear();
+	if (step.files.empty() && step.categoriesBefore == step.categoriesAfter)
+		return;
+	undoSteps.push_back(std::move(step));
+	redoSteps.clear();
+	UpdateUndoMenu();
+}
+
+void MainFrame::UpdateUndoMenu() {
+	wxMenuBar* bar = GetMenuBar();
+	if (!bar)
+		return;
+	bar->SetLabel(wxID_UNDO, undoSteps.empty() ? wxString("&Undo\tCtrl+Z") : "&Undo " + undoSteps.back().label + "\tCtrl+Z");
+	bar->SetLabel(wxID_REDO, redoSteps.empty() ? wxString("&Redo\tCtrl+Y") : "&Redo " + redoSteps.back().label + "\tCtrl+Y");
+	bar->Enable(wxID_UNDO, !undoSteps.empty());
+	bar->Enable(wxID_REDO, !redoSteps.empty());
+}
+
+// Ctrl+Z / Ctrl+Y. In a text box (Filter, Project name, in-row rename) they undo the typing instead.
+void MainFrame::OnUndoRedo(bool undo) {
+	if (auto* text = dynamic_cast<wxTextCtrl*>(wxWindow::FindFocus())) {
+		if (undo)
+			text->Undo();
+		else
+			text->Redo();
+		return;
+	}
+	std::vector<UndoStep>& from = undo ? undoSteps : redoSteps;
+	std::vector<UndoStep>& to = undo ? redoSteps : undoSteps;
+	if (folder.empty() || from.empty())
+		return;
+	const UndoStep& step = from.back();
+	const wxString what = (undo ? "Undo " : "Redo ") + step.label;
+
+	if (!step.files.empty()) {
+		StopSort();
+		wxString error;
+		bool ok;
+		{
+			wxBusyCursor busy;
+			ok = ApplyFileSide(folder, step.files, undo, error);
+		}
+		if (!ok) {
+			wxMessageBox(what + " was not done; nothing changed.\n\n" + error, undo ? "Undo" : "Redo",
+						 wxOK | wxICON_WARNING, this);
+			StartSort();
+			return;
+		}
+	}
+	const HandCategories& categories = undo ? step.categoriesBefore : step.categoriesAfter;
+	AppendLog(settings.LogPath().ToStdWstring(),
+			  {{std::string(folder.ToUTF8()), "", "", "", "", false,
+				std::string((wxString(undo ? "undo: " : "redo: ") + step.label).ToUTF8())}});
+
+	if (!step.files.empty()) {
+		restoreCategories = &categories;
+		Scan();
+		restoreCategories = nullptr;
+	}
+	else {
+		// Categories only: no rescan needed.
+		for (PresetRow& row : rows) {
+			auto it = categories.find({row.fileName, row.presetName});
+			if (it != categories.end() && IsSortable(row)) {
+				row.categorySetByUser = true;
+				row.category = it->second;
+			}
+			else if (row.categorySetByUser) {
+				row.categorySetByUser = false;
+				row.category = row.sorterCategory;
+			}
+		}
+		if (sortColumn == ColCategory)
+			SortOrder();
+		presetList->Refresh(false);
+		preview->RefreshList();
+		duplicates->RefreshList();
+		UpdateSummary();
+	}
+	to.push_back(std::move(from.back()));
+	from.pop_back();
+	UpdateUndoMenu();
+	SetStatusText(what, StatusPreview);
 }
 
 // Double-click (or Enter): the row's file opens in the program Windows uses for .xml files.
@@ -865,7 +998,7 @@ void MainFrame::OnListKeyDown(wxListEvent& event) {
 }
 
 // SPEC.md "5. Preview & delete": the files of these rows go to the Recycle Bin, no prompt
-// (the Recycle Bin is the undo). Their rows leave both lists; the next row gets selected.
+// (the Recycle Bin and Ctrl+Z are the undo). Their rows leave both lists; the next row gets selected.
 void MainFrame::DeleteFilesOf(const std::vector<size_t>& rowIndices) {
 	if (folder.empty() || rowIndices.empty())
 		return;
@@ -890,6 +1023,7 @@ void MainFrame::DeleteFilesOf(const std::vector<size_t>& rowIndices) {
 	std::set<wxString> deleted;
 	std::vector<LogEntry> log;
 	const std::string folderU8{folder.ToUTF8()};
+	BeginStep(true);
 	for (const wxString& file : files) {
 		std::string error;
 		if (!RecycleFile(wxFileName(folder, file).GetFullPath().ToStdWstring(), error)) {
@@ -906,6 +1040,7 @@ void MainFrame::DeleteFilesOf(const std::vector<size_t>& rowIndices) {
 
 	rows.erase(std::remove_if(rows.begin(), rows.end(), [&](const PresetRow& r) { return deleted.count(r.fileName) > 0; }),
 			   rows.end());
+	EndStep(wxString::Format("Delete (%zu files)", deleted.size()));
 	SortOrder();
 	FillList();
 	if (firstItem >= 0 && presetList->GetItemCount() > 0) {
@@ -1033,11 +1168,13 @@ void MainFrame::OnRename(wxCommandEvent&) {
 	if (dlg.ShowModal() != wxID_OK)
 		return;
 
+	BeginStep(true);
 	RenameOutcome outcome;
 	{
 		wxBusyCursor busy;
 		outcome = ApplyRename(folder, plan, rows, settings.LogPath().ToStdWstring());
 	}
+	EndStep(wxString::Format("Rename (%d files)", outcome.filesWritten));
 
 	wxString text = wxString::Format("%d files written, %d originals sent to the Recycle Bin.", outcome.filesWritten,
 									 outcome.filesRecycled);

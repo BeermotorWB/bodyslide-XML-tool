@@ -265,7 +265,8 @@ Categories set by hand carry over.
   undo left). If any file changed since (edited by hand, deleted, renamed), the whole step is refused and
   the tool says which file. No half undos.
 - Restored files get the original bytes exactly (BOM, line endings); Windows gives them a new modified time.
-- A rescan follows each undo or redo; categories set by hand carry over as usual.
+- A rescan follows each undo or redo that changed files; categories set by hand are the step's own.
+  Undoing a category pick only refreshes the lists (no file changed).
 - **Edit menu:** Undo and Redo items naming the action, e.g. "Undo Clean file name (50 files)", greyed out
   when there's nothing to undo or redo.
 - Ctrl+Z and Ctrl+Y work on every tab, but not while typing in a text box (Filter, Project name, in-row

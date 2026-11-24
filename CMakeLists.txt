@@ -48,6 +48,7 @@ add_executable(bodyslide-XML-tool WIN32
 	src/Rename.cpp
 	src/RenameDialog.cpp
 	src/SelfTest.cpp
+	src/Undo.cpp
 	src/Settings.cpp
 	src/SettingsDialog.cpp
 	src/SortRulesDialog.cpp

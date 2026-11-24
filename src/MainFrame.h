@@ -4,6 +4,7 @@
 #include "PresetScan.h"
 #include "Settings.h"
 #include "Sorter.h"
+#include "Undo.h"
 
 #include <wx/frame.h>
 #include <wx/itemattr.h>
@@ -59,6 +60,13 @@ private:
 	void OnEndRename(wxListEvent& event);
 	void RenameOneFile(const wxString& oldFile, const wxString& newFile);
 
+	// SPEC.md "8. Undo": BeginStep before an action (`files`: it may change files), EndStep after it,
+	// before any rescan.
+	void BeginStep(bool files);
+	void EndStep(const wxString& label);
+	void OnUndoRedo(bool undo);
+	void UpdateUndoMenu();
+
 	// Every list (Presets, Preview, Duplicates) after the rows changed.
 	void FillList();
 	// The Presets list only, e.g. after a re-sort; selects `keepRows` (row indices) again.
@@ -110,6 +118,13 @@ private:
 	wxItemAttr attrInvalid, attrMultiBody, attrEmpty, attrSetByUser; // Row colours
 	wxItemAttr attrRow; // A row colour plus the goofy-name shading, made on demand
 	bool renameAllowed = false; // In-place editing only when started by F2 or the menu
+
+	// Undo (Undo.h)
+	std::vector<UndoStep> undoSteps, redoSteps;
+	FolderSnapshot snapshot;	   // The folder as last read, reused so unchanged files aren't read again
+	bool stepFiles = false;		   // The open step may change files
+	HandCategories stepCategories; // Categories set by hand when the open step began
+	const HandCategories* restoreCategories = nullptr; // Scan uses these instead of the current ones
 	wxButton* rescanButton = nullptr;
 	wxButton* renameButton = nullptr;
 	wxButton* sortRulesButton = nullptr;
