@@ -42,7 +42,7 @@ Personal tool, never distributed. Reuses BodySlide code (GPL-3.0).
 | Location | Access |
 |---|---|
 | Game folder and everything under it | read only |
-| Preset folder picked by the user | read; written only by Rename, Recycle Bin deletes, naming nameless presets at Open, and Set body |
+| Preset folder picked by the user | read; written only by Rename, Recycle Bin deletes, naming nameless presets at Open, Set body, Clean file name and Set preset name to file name |
 | Beside the tool's exe | ini, log |
 | `%TEMP%\bodyslide-XML-tool-res-<hash>\` | the built-in preview shaders, unpacked once per build |
 
@@ -52,7 +52,7 @@ Personal tool, never distributed. Reuses BodySlide code (GPL-3.0).
 - Double-click a row on the Presets list (or Enter): its file opens in the program Windows uses for `.xml` files.
 - **Filter:** box above the Presets list: shows only rows whose preset name or file name contains the text
   (capitals ignored), applied on Enter (empty + Enter shows all). It only hides rows in that list; Rename,
-  Sort rules and the Preview and Duplicates tabs still use every row. The status bar says `filter: N of M rows shown`.
+  Sort rules and the Preview and Duplicates tabs still use every row (Preview has its own Filter box). The status bar says `filter: N of M rows shown`.
 - **Valid** = what BodySlide accepts (`PresetCollection::LoadPresetFile`): parses as XML,
   root `<SliderPresets>`, at least one `<Preset>` with a `name` attribute.
   `<SetSlider>` needs `name` and `size`; `value` / 100; `size` = `small` | `big` | `both`.
@@ -171,7 +171,10 @@ The window has two tabs. **Presets**: open, sort, remediate (fix or delete non-C
 - Both lists: select rows (Ctrl/Shift+click), then `Del` or right-click → Delete: their files go to
   the **Recycle Bin** (the whole file if it holds several presets), no prompt; the next row gets
   selected. Every delete is logged (`delete`). The views show the preset last clicked or arrowed to.
-- Right-click is the same on both tabs: set category, use the sorter's category, Set body, Delete.
+- **Filter:** box on the Preview tab, the same as the Presets one: preset name or file name contains the
+  text (capitals ignored), applied on Enter (empty + Enter shows all). Works together with the category filter.
+- Right-click is the same on every tab: set category, use the sorter's category, Set body, Clean file name,
+  Set preset name to file name, Delete.
 - BodySlide's shaders are built into the exe and unpacked to `%TEMP%` at start (single exe).
 - Lighting: see "Lighting" below.
 
@@ -198,6 +201,39 @@ almost-identical "big boobs with giant ass" presets) and culling them by hand.
   group row shows its first two presets. Weight 0 / Weight 100 switch; cameras move together.
 - `Del` and right-click as on the other tabs, on the selected presets only (group rows are ignored).
   After a delete the preset that came after the deleted one is selected.
+
+## 7. Clean names
+
+Two separate right-click items, on every tab. They work on the files of the selected rows only,
+no dry run (the user can double-click a file to fix it by hand). Each is logged; a Rescan follows.
+Categories set by hand carry over.
+
+- **Clean file name**: renames the file only; its contents are not touched.
+  - Brackets and parens removed, words kept: `(SDZ21) Hot Babe Body (Nude)` -> `SDZ21 Hot Babe Body Nude`;
+    touching a word they become a space: `Granhadd_3BA#005(Uthgerd)` -> `Granhadd_3BA-005 Uthgerd`.
+  - Apostrophes removed, straight and curly: `Dibella's` -> `Dibellas`.
+  - `#` -> `-`; `&` -> `and`.
+  - Accents dropped: `gravite` from `gravit` + e-acute.
+  - Characters Windows doesn't allow (`< > : " / \ | ? *`), control characters, `~ , ! + %` and any
+    other symbol or non-Latin character become a space. Kept: letters A-Z, digits, space, `-`, `_`, `.`.
+  - Repeated spaces merged; spaces and dots trimmed from both ends.
+  - A name that cleans to nothing becomes `Untitled Preset <8 hex>`.
+  - If the cleaned name is taken (capitals ignored), ` 2`, ` 3`... is added: `Amani 2.xml`.
+  - A name that is already clean is left alone.
+- **Set preset name to file name**: the `<Preset name=` of every preset in the file is set from the
+  file name. One preset: `Foo`. Several, in file order: `Foo`, `Foo 2`, `Foo 3`. Byte-faithful,
+  verified like Rename. The file name is not changed.
+- **Marked at Open** (Presets tab). Workflow: fix the file name first, then the preset name.
+  - A row whose file name Clean file name would change gets the Duplicates group background shading and
+    the Details note `Filename has goofy chars`.
+  - A preset name that isn't what Set preset name to file name would give (goofy characters included)
+    gets `Preset name differs from file name`.
+- **Rename file** (Presets tab only): right-click item (greyed unless exactly one file is selected) or F2.
+  The File cell is edited in the row, Wrye Bash style; no slow-click editing. Only the part before `.xml`
+  is selected; `.xml` is put back if typed over. Enter or clicking away applies, Esc cancels. A taken name
+  (capitals ignored) is refused; anything else Windows refuses shows its error. No other checks: a goofy
+  name just gets marked at the next scan. The preset name inside is left alone. Logged (`rename by hand`).
+- **Ctrl+A** on the Presets list selects every row shown (filtered rows stay unselected).
 
 ## Appearance
 
@@ -246,4 +282,9 @@ almost-identical "big boobs with giant ass" presets) and culling them by hand.
   distances and group counts at several slider positions.
 
 ## Later / to discuss
+
+- **Split multi-preset file**: flag a file holding several presets and split them all into their own
+  files (each named after its preset), as the original spec meant. Rename only splits CBBE presets.
+- **Ctrl+Z undo** (and maybe Ctrl+Y redo) for category picks and file changes (Clean names, Set body,
+  Delete, Rename). Scope not decided yet.
 

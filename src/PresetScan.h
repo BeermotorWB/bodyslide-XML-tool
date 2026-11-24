@@ -25,6 +25,10 @@ struct PresetRow {
 	PresetStatus status = PresetStatus::OK;
 	wxString details; // Why a row is Empty or Invalid
 
+	// SPEC.md "7. Clean names", set by MarkNames (CleanNames.h)
+	bool goofyName = false;			// Clean file name would change the file name
+	bool presetNameDiffers = false; // Not what Set preset name to file name would make it
+
 	// Slider values as BodySlide reads them: value / 100, for weight 0 (small) and weight 100 (big).
 	// A slider missing here takes the slider set's default when the body is built.
 	std::map<std::string, float> small, big;

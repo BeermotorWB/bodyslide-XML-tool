@@ -1,5 +1,6 @@
 #include "MainFrame.h"
 
+#include "CleanNames.h"
 #include "Duplicates.h"
 #include "DuplicatesTab.h"
 #include "GameSetup.h"
@@ -43,6 +44,9 @@ const char* const kDefaultBody = "CBBE 3BBB Body Amazing";
 const int kIdCategoryFirst = wxID_HIGHEST + 100;
 const int kIdCategoryClear = kIdCategoryFirst + 9;
 const int kIdDelete = kIdCategoryFirst + 10;
+const int kIdCleanFileName = kIdCategoryFirst + 11;
+const int kIdPresetNameFromFile = kIdCategoryFirst + 12;
+const int kIdRenameFile = kIdCategoryFirst + 13;
 const int kIdBodyFirst = kIdCategoryFirst + 20; // One per body in the dropdown
 
 enum StatusField { StatusSummary, StatusPreview, StatusGame };
@@ -100,7 +104,7 @@ MainFrame::MainFrame()
 	renameRow->Add(filterBox, 0);
 	leftSizer->Add(renameRow, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 6);
 
-	presetList = new VirtualList(left);
+	presetList = new VirtualList(left, wxLC_EDIT_LABELS); // File column renamed in place (F2)
 	presetList->itemText = [this](long item, long col) {
 		return item >= 0 && static_cast<size_t>(item) < order.size() ? ColumnText(rows[order[item]], static_cast<int>(col)) : wxString();
 	};
@@ -169,6 +173,8 @@ MainFrame::MainFrame()
 	presetList->Bind(wxEVT_LIST_ITEM_ACTIVATED, &MainFrame::OnListActivated, this);
 	presetList->Bind(wxEVT_LIST_COL_CLICK, &MainFrame::OnColumnClick, this);
 	presetList->Bind(wxEVT_CONTEXT_MENU, &MainFrame::OnListContextMenu, this);
+	presetList->Bind(wxEVT_LIST_BEGIN_LABEL_EDIT, &MainFrame::OnBeginRename, this);
+	presetList->Bind(wxEVT_LIST_END_LABEL_EDIT, &MainFrame::OnEndRename, this);
 	renameButton->Bind(wxEVT_BUTTON, &MainFrame::OnRename, this);
 	sortRulesButton->Bind(wxEVT_BUTTON, &MainFrame::OnSortRules, this);
 
@@ -273,6 +279,7 @@ void MainFrame::Scan() {
 	{
 		wxBusyCursor busy;
 		rows = ScanFolder(folder, settings.LogPath().ToStdWstring());
+		MarkNames(rows);
 	}
 	for (PresetRow& row : rows) {
 		auto it = byUser.find({row.fileName, row.presetName});
@@ -415,15 +422,21 @@ void MainFrame::RefreshPresetList(const std::vector<size_t>& keepRows) {
 }
 
 wxItemAttr* MainFrame::RowAttr(const PresetRow& row) {
+	wxItemAttr* text = nullptr; // The list's own colour, drawn by Windows
 	if (row.status == PresetStatus::Invalid)
-		return &attrInvalid;
-	if (row.status == PresetStatus::MultiBody)
-		return &attrMultiBody;
-	if (row.status == PresetStatus::Empty)
-		return &attrEmpty;
-	if (row.categorySetByUser)
-		return &attrSetByUser;
-	return nullptr; // The list's own colour, drawn by Windows
+		text = &attrInvalid;
+	else if (row.status == PresetStatus::MultiBody)
+		text = &attrMultiBody;
+	else if (row.status == PresetStatus::Empty)
+		text = &attrEmpty;
+	else if (row.categorySetByUser)
+		text = &attrSetByUser;
+	if (!row.goofyName)
+		return text;
+	// Goofy names: shaded background, the text colour still says the rest.
+	attrRow = text ? *text : wxItemAttr();
+	attrRow.SetBackgroundColour(Theme::AlternateGroupBackground());
+	return &attrRow;
 }
 
 void MainFrame::UpdateSummary() {
@@ -466,7 +479,15 @@ wxString MainFrame::ColumnText(const PresetRow& row, int column) const {
 		case ColBodyType: return BodyTypeLabel(row.bodyType);
 		case ColCategory: return row.category;
 		case ColStatus: return StatusLabel(row.status);
-		case ColDetails: return row.details;
+		case ColDetails: {
+			wxString text = row.details;
+			auto add = [&text](const char* note) { text += (text.empty() ? "" : "; ") + wxString(note); };
+			if (row.goofyName)
+				add("Filename has goofy chars");
+			if (row.presetNameDiffers)
+				add("Preset name differs from file name");
+			return text;
+		}
 		default: return wxString();
 	}
 }
@@ -614,11 +635,26 @@ void MainFrame::ShowRowMenu(wxWindow* where, const std::vector<size_t>& all) {
 		menu.AppendSubMenu(bodyMenu, wxString::Format("Set body of %zu Unknown presets (writes set=)", unknown.size()));
 		menu.AppendSeparator();
 	}
+	if (where == presetList) {
+		menu.Append(kIdRenameFile, "Rename file\tF2")->Enable(files.size() == 1);
+		menu.AppendSeparator();
+	}
+	menu.Append(kIdCleanFileName, wxString::Format("Clean file name of %zu file(s)", files.size()));
+	menu.Append(kIdPresetNameFromFile, wxString::Format("Set preset name to file name in %zu file(s)", files.size()));
+	menu.AppendSeparator();
 	menu.Append(kIdDelete, wxString::Format("Delete %zu file(s) to the Recycle Bin\tDel", files.size()));
 
 	const int id = where->GetPopupMenuSelectionFromUser(menu);
 	if (id == kIdDelete) {
 		DeleteFilesOf(all);
+		return;
+	}
+	if (id == kIdRenameFile) {
+		StartRename();
+		return;
+	}
+	if (id == kIdCleanFileName || id == kIdPresetNameFromFile) {
+		CleanNamesOf(all, id == kIdCleanFileName);
 		return;
 	}
 	if (id >= kIdBodyFirst && id < kIdBodyFirst + static_cast<int>(bodies.size())) {
@@ -666,6 +702,115 @@ void MainFrame::SetBodyOf(const std::vector<size_t>& unknown, const std::string&
 	Scan();
 }
 
+// SPEC.md "7. Clean names": no dry run; the rows take their new names before the Rescan,
+// so categories set by hand carry over.
+void MainFrame::CleanNamesOf(const std::vector<size_t>& selected, bool fileNames) {
+	if (folder.empty() || selected.empty())
+		return;
+	StopSort();
+	CleanOutcome outcome;
+	{
+		wxBusyCursor busy;
+		outcome = fileNames ? CleanFileNames(folder, rows, selected, settings.LogPath().ToStdWstring())
+							: SetPresetNamesFromFile(folder, rows, selected, settings.LogPath().ToStdWstring());
+	}
+	for (PresetRow& row : rows) {
+		auto preset = outcome.newPreset.find({row.fileName, row.presetName});
+		if (preset != outcome.newPreset.end())
+			row.presetName = preset->second;
+		auto file = outcome.newFile.find(row.fileName);
+		if (file != outcome.newFile.end())
+			row.fileName = file->second;
+	}
+	SetStatusText(wxString::Format(fileNames ? "%d file name(s) cleaned" : "Preset names set in %d file(s)", outcome.changed),
+				  StatusPreview);
+	if (!outcome.errors.empty()) {
+		wxString text = "These files were left as they were:";
+		for (const wxString& e : outcome.errors)
+			text += "\n- " + e;
+		wxMessageBox(text, fileNames ? "Clean file name" : "Set preset name to file name", wxOK | wxICON_WARNING, this);
+	}
+	Scan();
+}
+
+// SPEC.md "7. Clean names", Rename file: the File cell becomes a text box (F2 or the right-click item
+// only; a slow second click does nothing). Only the part before the extension is selected.
+void MainFrame::StartRename() {
+	if (folder.empty())
+		return;
+	const std::vector<long> items = presetList->SelectedItems();
+	if (items.empty())
+		return;
+	std::set<wxString> files;
+	for (long item : items)
+		files.insert(rows[order[item]].fileName);
+	if (files.size() != 1)
+		return;
+	long item = presetList->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_FOCUSED);
+	if (item < 0 || !presetList->GetItemState(item, wxLIST_STATE_SELECTED))
+		item = items.front();
+
+	renameAllowed = true;
+	wxTextCtrl* edit = presetList->EditLabel(item);
+	renameAllowed = false;
+	if (!edit)
+		return;
+	const wxString name = rows[order[item]].fileName;
+	const wxString ext = wxFileName(name).GetExt();
+	const long stemLength = static_cast<long>(ext.empty() ? name.Length() : name.Length() - ext.Length() - 1);
+	edit->SetSelection(0, stemLength);
+}
+
+void MainFrame::OnBeginRename(wxListEvent& event) {
+	if (!renameAllowed)
+		event.Veto(); // A slow second click: no editing
+}
+
+// Enter or clicking away applies, Esc cancels. The extension is put back if it was typed over.
+// No checks beyond a taken name; whatever Windows refuses, its error is shown.
+void MainFrame::OnEndRename(wxListEvent& event) {
+	event.Veto(); // The list holds no text of its own; the rescan shows the new name
+	const long item = event.GetIndex();
+	if (event.IsEditCancelled() || item < 0 || static_cast<size_t>(item) >= order.size())
+		return;
+	const wxString oldFile = rows[order[item]].fileName;
+	wxString newFile = event.GetLabel();
+	const wxString ext = wxFileName(oldFile).GetExt();
+	if (!ext.empty() && !newFile.Lower().EndsWith("." + ext.Lower()))
+		newFile += "." + ext;
+	if (newFile == oldFile || newFile.Strip(wxString::both).empty())
+		return;
+	CallAfter([this, oldFile, newFile]() { RenameOneFile(oldFile, newFile); });
+}
+
+void MainFrame::RenameOneFile(const wxString& oldFile, const wxString& newFile) {
+	if (folder.empty())
+		return;
+	if (newFile.Lower() != oldFile.Lower() && wxFileName::Exists(wxFileName(folder, newFile).GetFullPath())) {
+		wxMessageBox("A file with this name already exists:\n" + newFile, "Rename file", wxOK | wxICON_WARNING, this);
+		return;
+	}
+	// Sorting works on copies of the rows in memory, so it can keep running until the rescan.
+	std::string error;
+	if (!MoveFileOnly(wxFileName(folder, oldFile).GetFullPath().ToStdWstring(),
+					  wxFileName(folder, newFile).GetFullPath().ToStdWstring(), error)) {
+		wxMessageBox("Windows refused the name:\n" + newFile + "\n\n" + wxString::FromUTF8(error), "Rename file",
+					 wxOK | wxICON_WARNING, this);
+		return;
+	}
+	std::vector<LogEntry> log;
+	for (PresetRow& row : rows)
+		if (row.fileName == oldFile) {
+			log.push_back({std::string(folder.ToUTF8()), std::string(oldFile.ToUTF8()), std::string(row.presetName.ToUTF8()),
+						   std::string(newFile.ToUTF8()), std::string(row.category.ToUTF8()), row.categorySetByUser,
+						   "rename by hand"});
+			row.fileName = newFile; // Categories set by hand carry over the rescan
+		}
+	AppendLog(settings.LogPath().ToStdWstring(), log);
+	SetStatusText("Renamed to " + newFile, StatusPreview);
+	Scan();
+}
+
 // Double-click (or Enter): the row's file opens in the program Windows uses for .xml files.
 void MainFrame::OnListActivated(wxListEvent& event) {
 	const long item = event.GetIndex();
@@ -677,6 +822,14 @@ void MainFrame::OnListActivated(wxListEvent& event) {
 }
 
 void MainFrame::OnListKeyDown(wxListEvent& event) {
+	if (event.GetKeyCode() == 'A' && wxGetKeyState(WXK_CONTROL)) {
+		presetList->SelectAll(); // Only the rows shown (the filter hides the rest)
+		return;
+	}
+	if (event.GetKeyCode() == WXK_F2) {
+		StartRename();
+		return;
+	}
 	if (event.GetKeyCode() != WXK_DELETE) {
 		event.Skip();
 		return;

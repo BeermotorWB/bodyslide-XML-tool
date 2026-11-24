@@ -10,6 +10,7 @@
 #include <wx/sizer.h>
 #include <wx/splitter.h>
 #include <wx/stattext.h>
+#include <wx/textctrl.h>
 
 #include <algorithm>
 #include <set>
@@ -36,6 +37,17 @@ PreviewTab::PreviewTab(wxWindow* parent)
 	categoryFilter->Append(kNoCategory);
 	categoryFilter->SetSelection(0);
 	top->Add(categoryFilter, 0, wxRIGHT, 12);
+	top->Add(new wxStaticText(this, wxID_ANY, "Filter:"), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
+	filterBox = new wxTextCtrl(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxSize(240, -1), wxTE_PROCESS_ENTER);
+	filterBox->SetHint("Preset or file name, then Enter");
+	filterBox->Bind(wxEVT_TEXT_ENTER, [this](wxCommandEvent&) {
+		const wxString text = filterBox->GetValue().Strip(wxString::both).Lower();
+		if (text == filterText)
+			return;
+		filterText = text;
+		RefreshList();
+	});
+	top->Add(filterBox, 0, wxRIGHT, 12);
 	top->Add(new wxStaticText(this, wxID_ANY, "Lighting:"), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
 	const wxString lightings[3] = {"BodySlide", "Tweaked", "Window"};
 	lightingChoice = new wxChoice(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, 3, lightings);
@@ -141,6 +153,10 @@ void PreviewTab::RefreshList(long fallbackPosition) {
 			if (row.status != PresetStatus::OK)
 				continue;
 			if (filter == kNoCategory ? !row.category.empty() : (filter != kAllCategories && row.category != filter))
+				continue;
+			// Filter box: preset or file name contains the text, capitals ignored.
+			if (!filterText.empty() && !row.presetName.Lower().Contains(filterText) &&
+				!row.fileName.Lower().Contains(filterText))
 				continue;
 			shown.push_back(i);
 		}

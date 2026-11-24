@@ -9,8 +9,9 @@
 // only, so filling or re-sorting thousands of rows is just SetItemCount + Refresh.
 class VirtualList : public wxListCtrl {
 public:
-	explicit VirtualList(wxWindow* parent)
-		: wxListCtrl(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxLC_REPORT | wxLC_VIRTUAL) {}
+	// `extraStyle`: e.g. wxLC_EDIT_LABELS (the first column can be edited in place).
+	explicit VirtualList(wxWindow* parent, long extraStyle = 0)
+		: wxListCtrl(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxLC_REPORT | wxLC_VIRTUAL | extraStyle) {}
 
 	std::function<wxString(long item, long column)> itemText;
 	// Optional: the colours of an item, or nullptr for the list's own.
@@ -28,6 +29,10 @@ public:
 			 item = GetNextItem(item, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED))
 			out.push_back(item);
 		return out;
+	}
+
+	void SelectAll() {
+		SetItemState(-1, wxLIST_STATE_SELECTED, wxLIST_STATE_SELECTED); // -1: every item (LVM_SETITEMSTATE)
 	}
 
 	void ClearSelection() {

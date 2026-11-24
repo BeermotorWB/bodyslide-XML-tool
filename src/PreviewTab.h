@@ -12,6 +12,7 @@
 class BodyModel;
 class PreviewView;
 class wxChoice;
+class wxTextCtrl;
 class VirtualList;
 class wxListEvent;
 
@@ -61,6 +62,8 @@ private:
 
 	wxChoice* bodyChoice = nullptr;
 	wxChoice* categoryFilter = nullptr;
+	wxTextCtrl* filterBox = nullptr;
+	wxString filterText; // Lower case; empty shows every preset
 	VirtualList* list = nullptr;
 	int sortColumn = -1;
 	bool sortAscending = true;

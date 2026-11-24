@@ -44,6 +44,7 @@ add_executable(bodyslide-XML-tool WIN32
 	src/PresetScan.cpp
 	src/PreviewTab.cpp
 	src/PreviewView.cpp
+	src/CleanNames.cpp
 	src/Rename.cpp
 	src/RenameDialog.cpp
 	src/SelfTest.cpp
@@ -56,7 +57,7 @@ add_executable(bodyslide-XML-tool WIN32
 	"${CMAKE_CURRENT_BINARY_DIR}/EmbeddedRes.cpp"
 )
 target_include_directories(bodyslide-XML-tool PRIVATE src)
-target_link_libraries(bodyslide-XML-tool PRIVATE bsos_core bsos_render)
+target_link_libraries(bodyslide-XML-tool PRIVATE bsos_core bsos_render Normaliz)
 
 if(MSVC)
 	target_compile_options(bodyslide-XML-tool PRIVATE /MP)

@@ -50,6 +50,13 @@ private:
 	void OnDuplicatesDone(int generation, std::shared_ptr<const DuplicateData> data);
 	void ShowRowMenu(wxWindow* where, const std::vector<size_t>& rowIndices);
 	void SetBodyOf(const std::vector<size_t>& unknownRows, const std::string& setName);
+	// SPEC.md "7. Clean names": clean the file names, or set the preset names from them.
+	void CleanNamesOf(const std::vector<size_t>& rowIndices, bool fileNames);
+	// Rename file: the File cell of the selected file's row edited in place (F2 / right-click).
+	void StartRename();
+	void OnBeginRename(wxListEvent& event);
+	void OnEndRename(wxListEvent& event);
+	void RenameOneFile(const wxString& oldFile, const wxString& newFile);
 
 	// Every list (Presets, Preview, Duplicates) after the rows changed.
 	void FillList();
@@ -100,6 +107,8 @@ private:
 
 	VirtualList* presetList = nullptr;
 	wxItemAttr attrInvalid, attrMultiBody, attrEmpty, attrSetByUser; // Row colours
+	wxItemAttr attrRow; // A row colour plus the goofy-name shading, made on demand
+	bool renameAllowed = false; // In-place editing only when started by F2 or the menu
 	wxButton* rescanButton = nullptr;
 	wxButton* renameButton = nullptr;
 	wxButton* sortRulesButton = nullptr;
