@@ -246,6 +246,32 @@ Categories set by hand carry over.
     the new files are taken back and the original stays. No dry run. Logged (`split`, `recycle`).
   - Unlike Rename's split, nothing is dropped.
 
+## 8. Undo
+
+- **How:** every action that changes files keeps, in memory, each affected file's bytes before and after
+  (a file that didn't exist before or doesn't exist after is recorded as absent). Undo puts the "before"
+  state back, Redo the "after" state. One mechanism covers renames, edits, splits and deletes.
+  Preset files are a few KB, so even 1000 files is a few MB.
+- **One step = one whole action**, e.g. Clean file name on 50 files comes back in one Ctrl+Z.
+- **Undoable:** category picks (set category, use the sorter's category); Clean file name, Rename file (F2),
+  Set preset name to file name; Set body; Split multi-preset file (new files removed, original back);
+  Delete (files back); the project Rename (splits and drops included).
+- **Not undoable:** Sort rules changes, body change, the automatic "Untitled Preset" naming at Open.
+- **Redo:** Ctrl+Y. Any new action clears the redo list.
+- **History** lasts until the tool closes or another folder is opened. No limit on steps.
+- **Recycle Bin:** undo of a delete or split writes the files back from memory; it doesn't take them out of
+  the Recycle Bin. The copy there stays, harmless.
+- **All or nothing:** before undo (or redo) every file is checked against what the action left (or what
+  undo left). If any file changed since (edited by hand, deleted, renamed), the whole step is refused and
+  the tool says which file. No half undos.
+- Restored files get the original bytes exactly (BOM, line endings); Windows gives them a new modified time.
+- A rescan follows each undo or redo; categories set by hand carry over as usual.
+- **Edit menu:** Undo and Redo items naming the action, e.g. "Undo Clean file name (50 files)", greyed out
+  when there's nothing to undo or redo.
+- Ctrl+Z and Ctrl+Y work on every tab, but not while typing in a text box (Filter, Project name, in-row
+  rename): there they undo the typing as usual.
+- Logged: `undo: <action>`, `redo: <action>`.
+
 ## Appearance
 
 - Light / dark the same way BodySlide does it (`wxApp::SetAppearance` at start): File → Settings →
@@ -294,6 +320,4 @@ Categories set by hand carry over.
 
 ## Later / to discuss
 
-- **Ctrl+Z undo** (and maybe Ctrl+Y redo) for category picks and file changes (Clean names, Set body,
-  Delete, Rename). Scope not decided yet.
 
