@@ -18,6 +18,7 @@
 #include <wx/dirdlg.h>
 #include <wx/filedlg.h>
 #include <wx/filename.h>
+#include <wx/iconbndl.h>
 #include <wx/listctrl.h>
 #include <wx/menu.h>
 #include <wx/msgdlg.h>
@@ -57,6 +58,7 @@ enum StatusField { StatusSummary, StatusPreview, StatusGame };
 MainFrame::MainFrame()
 	: wxFrame(nullptr, wxID_ANY, "bodyslide-XML-tool", wxDefaultPosition, wxSize(1400, 850))
 	, progressTimer(this) {
+	SetIcons(wxIconBundle("appicon", nullptr)); // Every size in res/app.ico (app.rc): title bar and taskbar
 	auto* fileMenu = new wxMenu;
 	fileMenu->Append(wxID_OPEN, "&Open folder...\tCtrl+O");
 	fileMenu->Append(wxID_REFRESH, "&Rescan\tF5");
