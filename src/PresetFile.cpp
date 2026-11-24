@@ -246,6 +246,11 @@ std::string SplitFile(const std::string& data, const std::vector<PresetBlock>& b
 	return data.substr(0, blocks.front().start) + BlockWithName(data, blocks[index], newName) + data.substr(blocks.back().end);
 }
 
+std::string SplitFileAsIs(const std::string& data, const std::vector<PresetBlock>& blocks, size_t index) {
+	const PresetBlock& b = blocks[index];
+	return data.substr(0, blocks.front().start) + data.substr(b.start, b.end - b.start) + data.substr(blocks.back().end);
+}
+
 bool VerifyPresetData(const std::string& data, size_t count, const std::vector<std::string>* names, std::string& error) {
 	tinyxml2::XMLDocument doc;
 	if (doc.Parse(data.data(), data.size()) != tinyxml2::XML_SUCCESS) {

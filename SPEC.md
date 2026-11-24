@@ -234,6 +234,17 @@ Categories set by hand carry over.
   (capitals ignored) is refused; anything else Windows refuses shows its error. No other checks: a goofy
   name just gets marked at the next scan. The preset name inside is left alone. Logged (`rename by hand`).
 - **Ctrl+A** on the Presets list selects every row shown (filtered rows stay unselected).
+- **Split multi-preset file** (right-click, every tab; greyed unless a selected file holds several presets).
+  Every row of such a file has the Details note `File holds N presets`.
+  - Every preset gets its own file, whatever its body type (the rescan labels it as usual).
+  - New file name = the preset name through the Clean file name rules (`Foo (Nude)` -> `Foo Nude.xml`);
+    taken names get ` 2`, ` 3`...
+  - Each new file is the original's header, the preset's bytes as authored, and the original's tail:
+    BOM and line endings kept. The preset name inside is not changed (Set preset name to file name is
+    the user's next step).
+  - The original goes to the Recycle Bin once every new file is written and checked; if any step fails
+    the new files are taken back and the original stays. No dry run. Logged (`split`, `recycle`).
+  - Unlike Rename's split, nothing is dropped.
 
 ## Appearance
 
@@ -283,8 +294,6 @@ Categories set by hand carry over.
 
 ## Later / to discuss
 
-- **Split multi-preset file**: flag a file holding several presets and split them all into their own
-  files (each named after its preset), as the original spec meant. Rename only splits CBBE presets.
 - **Ctrl+Z undo** (and maybe Ctrl+Y redo) for category picks and file changes (Clean names, Set body,
   Delete, Rename). Scope not decided yet.
 

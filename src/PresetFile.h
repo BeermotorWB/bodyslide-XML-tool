@@ -35,6 +35,8 @@ std::string DataWithSet(const std::string& data, const PresetBlock& block, const
 
 // A file holding one preset: everything before the first block + this block (renamed) + everything after the last.
 std::string SplitFile(const std::string& data, const std::vector<PresetBlock>& blocks, size_t index, const std::string& newName);
+// The same, with the block's bytes unchanged (its name stays as authored).
+std::string SplitFileAsIs(const std::string& data, const std::vector<PresetBlock>& blocks, size_t index);
 
 // Well-formed, root <SliderPresets>, `count` <Preset> elements; with `names`, the presets' names
 // (UTF-8, entities decoded) must be exactly these, in order.

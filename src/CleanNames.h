@@ -28,11 +28,20 @@ struct CleanOutcome {
 	std::map<wxString, wxString> newFile;  // Old file name -> new file name (Clean file name)
 	// (file, old preset name) -> new preset name (Set preset name to file name)
 	std::map<std::pair<wxString, wxString>, wxString> newPreset;
+	// (old file, preset index) -> the new file holding that preset (Split multi-preset file)
+	std::map<std::pair<wxString, int>, wxString> splitTo;
 };
 
 // Renames the files of the given rows to their cleaned names. File contents are not touched.
 CleanOutcome CleanFileNames(const wxString& folder, const std::vector<PresetRow>& rows, const std::vector<size_t>& which,
 							const std::wstring& logPath);
+
+// Split multi-preset file: every preset of each selected file with several gets its own file, named after the
+// preset through CleanStem (taken names get " 2", " 3"...). Header, BOM, line endings and the preset's bytes
+// are copied as they are. The original goes to the Recycle Bin once all new files are written and checked;
+// if anything fails the new files are taken back and the original stays.
+CleanOutcome SplitPresetFiles(const wxString& folder, const std::vector<PresetRow>& rows, const std::vector<size_t>& which,
+							  const std::wstring& logPath);
 
 // Sets the name of every preset in the files of the given rows from the file name:
 // "Foo", then "Foo 2", "Foo 3"... in file order. Byte-faithful; checked against the scan first, verified after.

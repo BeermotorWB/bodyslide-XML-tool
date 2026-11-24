@@ -50,8 +50,9 @@ private:
 	void OnDuplicatesDone(int generation, std::shared_ptr<const DuplicateData> data);
 	void ShowRowMenu(wxWindow* where, const std::vector<size_t>& rowIndices);
 	void SetBodyOf(const std::vector<size_t>& unknownRows, const std::string& setName);
-	// SPEC.md "7. Clean names": clean the file names, or set the preset names from them.
-	void CleanNamesOf(const std::vector<size_t>& rowIndices, bool fileNames);
+	// SPEC.md "7. Clean names": clean the file names, set the preset names from them, or split multi-preset files.
+	enum class NameJob { CleanFileName, PresetNameFromFile, Split };
+	void CleanNamesOf(const std::vector<size_t>& rowIndices, NameJob job);
 	// Rename file: the File cell of the selected file's row edited in place (F2 / right-click).
 	void StartRename();
 	void OnBeginRename(wxListEvent& event);

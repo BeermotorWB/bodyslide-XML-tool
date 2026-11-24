@@ -47,6 +47,7 @@ const int kIdDelete = kIdCategoryFirst + 10;
 const int kIdCleanFileName = kIdCategoryFirst + 11;
 const int kIdPresetNameFromFile = kIdCategoryFirst + 12;
 const int kIdRenameFile = kIdCategoryFirst + 13;
+const int kIdSplit = kIdCategoryFirst + 14;
 const int kIdBodyFirst = kIdCategoryFirst + 20; // One per body in the dropdown
 
 enum StatusField { StatusSummary, StatusPreview, StatusGame };
@@ -482,6 +483,8 @@ wxString MainFrame::ColumnText(const PresetRow& row, int column) const {
 		case ColDetails: {
 			wxString text = row.details;
 			auto add = [&text](const char* note) { text += (text.empty() ? "" : "; ") + wxString(note); };
+			if (row.presetsInFile > 1)
+				text += (text.empty() ? "" : "; ") + wxString::Format("File holds %d presets", row.presetsInFile);
 			if (row.goofyName)
 				add("Filename has goofy chars");
 			if (row.presetNameDiffers)
@@ -606,7 +609,7 @@ void MainFrame::ShowRowMenu(wxWindow* where, const std::vector<size_t>& all) {
 	if (all.empty())
 		return;
 	std::vector<size_t> sortable, unknown;
-	std::set<wxString> files;
+	std::set<wxString> files, multiFiles;
 	for (size_t index : all) {
 		if (index >= rows.size())
 			continue;
@@ -617,6 +620,8 @@ void MainFrame::ShowRowMenu(wxWindow* where, const std::vector<size_t>& all) {
 			(row.status == PresetStatus::OK || row.status == PresetStatus::MultiBody))
 			unknown.push_back(index);
 		files.insert(row.fileName);
+		if (row.presetsInFile > 1)
+			multiFiles.insert(row.fileName);
 	}
 
 	wxMenu menu;
@@ -641,6 +646,7 @@ void MainFrame::ShowRowMenu(wxWindow* where, const std::vector<size_t>& all) {
 	}
 	menu.Append(kIdCleanFileName, wxString::Format("Clean file name of %zu file(s)", files.size()));
 	menu.Append(kIdPresetNameFromFile, wxString::Format("Set preset name to file name in %zu file(s)", files.size()));
+	menu.Append(kIdSplit, "Split multi-preset file")->Enable(!multiFiles.empty());
 	menu.AppendSeparator();
 	menu.Append(kIdDelete, wxString::Format("Delete %zu file(s) to the Recycle Bin\tDel", files.size()));
 
@@ -653,8 +659,10 @@ void MainFrame::ShowRowMenu(wxWindow* where, const std::vector<size_t>& all) {
 		StartRename();
 		return;
 	}
-	if (id == kIdCleanFileName || id == kIdPresetNameFromFile) {
-		CleanNamesOf(all, id == kIdCleanFileName);
+	if (id == kIdCleanFileName || id == kIdPresetNameFromFile || id == kIdSplit) {
+		CleanNamesOf(all, id == kIdCleanFileName	   ? NameJob::CleanFileName
+						  : id == kIdPresetNameFromFile ? NameJob::PresetNameFromFile
+														: NameJob::Split);
 		return;
 	}
 	if (id >= kIdBodyFirst && id < kIdBodyFirst + static_cast<int>(bodies.size())) {
@@ -704,31 +712,46 @@ void MainFrame::SetBodyOf(const std::vector<size_t>& unknown, const std::string&
 
 // SPEC.md "7. Clean names": no dry run; the rows take their new names before the Rescan,
 // so categories set by hand carry over.
-void MainFrame::CleanNamesOf(const std::vector<size_t>& selected, bool fileNames) {
+void MainFrame::CleanNamesOf(const std::vector<size_t>& selected, NameJob job) {
 	if (folder.empty() || selected.empty())
 		return;
 	StopSort();
+	const std::wstring logPath = settings.LogPath().ToStdWstring();
 	CleanOutcome outcome;
 	{
 		wxBusyCursor busy;
-		outcome = fileNames ? CleanFileNames(folder, rows, selected, settings.LogPath().ToStdWstring())
-							: SetPresetNamesFromFile(folder, rows, selected, settings.LogPath().ToStdWstring());
+		switch (job) {
+			case NameJob::CleanFileName: outcome = CleanFileNames(folder, rows, selected, logPath); break;
+			case NameJob::PresetNameFromFile: outcome = SetPresetNamesFromFile(folder, rows, selected, logPath); break;
+			case NameJob::Split: outcome = SplitPresetFiles(folder, rows, selected, logPath); break;
+		}
 	}
 	for (PresetRow& row : rows) {
 		auto preset = outcome.newPreset.find({row.fileName, row.presetName});
 		if (preset != outcome.newPreset.end())
 			row.presetName = preset->second;
+		auto split = outcome.splitTo.find({row.fileName, row.presetIndex});
+		if (split != outcome.splitTo.end()) {
+			row.fileName = split->second;
+			continue;
+		}
 		auto file = outcome.newFile.find(row.fileName);
 		if (file != outcome.newFile.end())
 			row.fileName = file->second;
 	}
-	SetStatusText(wxString::Format(fileNames ? "%d file name(s) cleaned" : "Preset names set in %d file(s)", outcome.changed),
-				  StatusPreview);
+
+	const char* title = job == NameJob::CleanFileName		 ? "Clean file name"
+						: job == NameJob::PresetNameFromFile ? "Set preset name to file name"
+															 : "Split multi-preset file";
+	const char* done = job == NameJob::CleanFileName		? "%d file name(s) cleaned"
+					   : job == NameJob::PresetNameFromFile ? "Preset names set in %d file(s)"
+															: "%d file(s) split";
+	SetStatusText(wxString::Format(done, outcome.changed), StatusPreview);
 	if (!outcome.errors.empty()) {
 		wxString text = "These files were left as they were:";
 		for (const wxString& e : outcome.errors)
 			text += "\n- " + e;
-		wxMessageBox(text, fileNames ? "Clean file name" : "Set preset name to file name", wxOK | wxICON_WARNING, this);
+		wxMessageBox(text, title, wxOK | wxICON_WARNING, this);
 	}
 	Scan();
 }

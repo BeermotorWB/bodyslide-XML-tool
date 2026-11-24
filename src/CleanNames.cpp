@@ -181,6 +181,114 @@ CleanOutcome CleanFileNames(const wxString& folder, const std::vector<PresetRow>
 	return outcome;
 }
 
+CleanOutcome SplitPresetFiles(const wxString& folder, const std::vector<PresetRow>& rows, const std::vector<size_t>& which,
+							  const std::wstring& logPath) {
+	CleanOutcome outcome;
+	const std::string folderU8 = U8(folder);
+	std::set<wxString> taken = FilesLower(folder);
+
+	for (const wxString& file : FilesOf(rows, which)) {
+		auto fail = [&](const wxString& why) { outcome.errors.push_back(file + ": " + why); };
+		const std::wstring path = PathOf(folder, file);
+
+		std::vector<const PresetRow*> scanned;
+		bool wholeFile = false;
+		for (const PresetRow& r : rows)
+			if (r.fileName == file) {
+				scanned.push_back(&r);
+				wholeFile |= r.presetIndex < 0;
+			}
+		if (scanned.size() < 2)
+			continue; // One preset: nothing to split
+		if (wholeFile) {
+			fail("can't be split (not a valid preset file)");
+			continue;
+		}
+
+		// The file must still be what was scanned.
+		const std::vector<PresetRow> now = ScanFile(folder, file);
+		bool same = now.size() == scanned.size();
+		for (size_t i = 0; same && i < now.size(); i++)
+			same = now[i].presetName == scanned[i]->presetName;
+		if (!same) {
+			fail("changed since the scan; Rescan and try again");
+			continue;
+		}
+		std::string data, error;
+		std::vector<PresetBlock> blocks;
+		if (!ReadFileBytes(path, data)) {
+			fail("can't read the file");
+			continue;
+		}
+		if (!FindPresetBlocks(data, blocks, error) || blocks.size() != scanned.size()) {
+			fail(error.empty() ? wxString("the <Preset> blocks can't be matched up safely") : wxString::FromUTF8(error));
+			continue;
+		}
+
+		// New names: the cleaned preset name, made unique (capitals ignored). The original's own name is
+		// still taken until it's in the Recycle Bin.
+		const wxString ext = wxFileName(file).GetExt().empty() ? wxString("xml") : wxFileName(file).GetExt();
+		std::vector<wxString> newFiles;
+		for (const PresetRow* r : scanned) {
+			wxString stem = CleanStem(r->presetName);
+			if (stem.empty())
+				stem = "Untitled Preset " + wxString::FromUTF8(RandomHex8());
+			wxString candidate = stem;
+			for (int n = 2; IsReservedName(candidate) || taken.count((candidate + "." + ext).Lower()); n++)
+				candidate = wxString::Format("%s %d", stem, n);
+			newFiles.push_back(candidate + "." + ext);
+			taken.insert(newFiles.back().Lower());
+		}
+
+		// Write and check every new file; on any failure take them all back.
+		std::vector<std::wstring> written;
+		bool ok = true;
+		for (size_t i = 0; i < blocks.size() && ok; i++) {
+			const std::string out = SplitFileAsIs(data, blocks, i);
+			const std::vector<std::string> names{U8(scanned[i]->presetName)};
+			const std::wstring newPath = PathOf(folder, newFiles[i]);
+			std::string back;
+			wxString why;
+			if (!VerifyPresetData(out, 1, &names, error))
+				why = "check before writing failed: " + wxString::FromUTF8(error);
+			else if (!WriteFileSafely(newPath, out, false, error))
+				why = wxString::FromUTF8(error);
+			else {
+				written.push_back(newPath);
+				if (!ReadFileBytes(newPath, back) || back != out)
+					why = "the written file doesn't check out";
+			}
+			if (!why.empty()) {
+				fail(newFiles[i] + ": " + why + "; nothing changed");
+				ok = false;
+			}
+		}
+		if (ok && !RecycleFile(path, error)) {
+			fail("couldn't send it to the Recycle Bin (" + wxString::FromUTF8(error) + "); nothing changed");
+			ok = false;
+		}
+		if (!ok) {
+			for (const std::wstring& p : written)
+				RemoveFile(p, error);
+			for (const wxString& f : newFiles)
+				taken.erase(f.Lower());
+			continue;
+		}
+		taken.erase(file.Lower());
+		outcome.changed++;
+
+		std::vector<LogEntry> log;
+		for (size_t i = 0; i < scanned.size(); i++) {
+			const PresetRow& r = *scanned[i];
+			outcome.splitTo[{file, r.presetIndex}] = newFiles[i];
+			log.push_back({folderU8, U8(file), U8(r.presetName), U8(newFiles[i]), U8(r.category), r.categorySetByUser, "split"});
+		}
+		log.push_back({folderU8, U8(file), "", "", "", false, "recycle"});
+		AppendLog(logPath, log);
+	}
+	return outcome;
+}
+
 CleanOutcome SetPresetNamesFromFile(const wxString& folder, const std::vector<PresetRow>& rows,
 									const std::vector<size_t>& which, const std::wstring& logPath) {
 	CleanOutcome outcome;
