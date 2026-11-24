@@ -1,4 +1,4 @@
-# bodyslide-XML-tool — Spec (draft)
+# bodyslide-XML-tool — Spec (v1.0)
 
 Personal tool, never distributed. Reuses BodySlide code (GPL-3.0).
 

@@ -3,6 +3,7 @@
 #include "CleanNames.h"
 #include "Duplicates.h"
 #include "Undo.h"
+#include "Version.h"
 #include "DuplicatesTab.h"
 #include "GameSetup.h"
 #include "PresetFile.h"
@@ -57,7 +58,7 @@ enum StatusField { StatusSummary, StatusPreview, StatusGame };
 } // namespace
 
 MainFrame::MainFrame()
-	: wxFrame(nullptr, wxID_ANY, "bodyslide-XML-tool", wxDefaultPosition, wxSize(1400, 850))
+	: wxFrame(nullptr, wxID_ANY, "bodyslide-XML-tool " BSXT_VERSION_SHORT, wxDefaultPosition, wxSize(1400, 850))
 	, progressTimer(this) {
 	SetIcons(wxIconBundle("appicon", nullptr)); // Every size in res/app.ico (app.rc): title bar and taskbar
 	auto* fileMenu = new wxMenu;

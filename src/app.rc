@@ -3,6 +3,36 @@
 aaaaaaaa ICON "../res/app.ico"
 appicon ICON "../res/app.ico"
 
+// Version info (Explorer > Properties > Details). No author, company or copyright: nothing personal.
+#include "Version.h"
+#include <winver.h>
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION BSXT_VERSION_MAJOR, BSXT_VERSION_MINOR, BSXT_VERSION_PATCH, 0
+PRODUCTVERSION BSXT_VERSION_MAJOR, BSXT_VERSION_MINOR, BSXT_VERSION_PATCH, 0
+FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+FILEFLAGS 0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+FILESUBTYPE 0
+BEGIN
+	BLOCK "StringFileInfo"
+	BEGIN
+		BLOCK "040904B0"
+		BEGIN
+			VALUE "FileDescription", "bodyslide-XML-tool"
+			VALUE "FileVersion", BSXT_VERSION_STRING
+			VALUE "InternalName", "bodyslide-XML-tool"
+			VALUE "OriginalFilename", "bodyslide-XML-tool.exe"
+			VALUE "ProductName", "bodyslide-XML-tool"
+			VALUE "ProductVersion", BSXT_VERSION_STRING
+		END
+	END
+	BLOCK "VarFileInfo"
+	BEGIN
+		VALUE "Translation", 0x409, 1200
+	END
+END
+
 // Common controls v6 and per-monitor DPI awareness for the static wxWidgets build.
 #define wxUSE_RC_MANIFEST 1
 #define wxUSE_DPI_AWARE_MANIFEST 2
