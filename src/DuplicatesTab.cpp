@@ -4,7 +4,6 @@
 #include "PreviewView.h"
 
 #include <wx/choice.h>
-#include <wx/radiobox.h>
 #include <wx/sizer.h>
 #include <wx/slider.h>
 #include <wx/splitter.h>
@@ -27,11 +26,6 @@ DuplicatesTab::DuplicatesTab(wxWindow* parent)
 	top->Add(new wxStaticText(this, wxID_ANY, "look-alikes"), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 10);
 	sliderLabel = new wxStaticText(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxSize(170, -1));
 	top->Add(sliderLabel, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 12);
-	const wxString weights[2] = {"Weight 0", "Weight 100"};
-	weightChoice = new wxRadioBox(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, 2, weights, 2,
-								  wxRA_SPECIFY_COLS | wxNO_BORDER);
-	weightChoice->SetSelection(1);
-	top->Add(weightChoice, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 12);
 	top->Add(new wxStaticText(this, wxID_ANY, "Lighting:"), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
 	const wxString lightings[3] = {"BodySlide", "Tweaked", "Window"};
 	lightingChoice = new wxChoice(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, 3, lightings);
@@ -57,7 +51,7 @@ DuplicatesTab::DuplicatesTab(wxWindow* parent)
 	auto* viewsSizer = new wxBoxSizer(wxHORIZONTAL);
 	for (int i = 0; i < 2; i++) {
 		auto* column = new wxBoxSizer(wxVERTICAL);
-		viewLabels[i] = new wxStaticText(viewsPanel, wxID_ANY, i == 0 ? "Clicked preset" : "Group's first preset",
+		viewLabels[i] = new wxStaticText(viewsPanel, wxID_ANY, i == 0 ? "Weight 0" : "Weight 100",
 										 wxDefaultPosition, wxDefaultSize, wxALIGN_CENTRE_HORIZONTAL | wxST_ELLIPSIZE_END);
 		column->Add(viewLabels[i], 0, wxEXPAND | wxBOTTOM, 3);
 		views[i] = new PreviewView(viewsPanel);
@@ -75,12 +69,6 @@ DuplicatesTab::DuplicatesTab(wxWindow* parent)
 	views[1]->onCameraChanged = [this](const GLSurface::CameraState& c) { views[0]->SetCamera(c); };
 
 	slider->Bind(wxEVT_SLIDER, [this](wxCommandEvent&) { Regroup(); });
-	weightChoice->Bind(wxEVT_RADIOBOX, [this](wxCommandEvent&) {
-		wxTreeListItems sel;
-		tree->GetSelections(sel);
-		if (!sel.empty())
-			ShowItem(tree->GetSelection().IsOk() ? tree->GetSelection() : sel.back());
-	});
 	tree->Bind(wxEVT_TREELIST_SELECTION_CHANGED, [this](wxTreeListEvent& e) {
 		// With several selected, show the one just clicked.
 		if (e.GetItem().IsOk())
@@ -282,26 +270,22 @@ std::vector<size_t> DuplicatesTab::SelectedPresetRows() const {
 	return out;
 }
 
-// A preset: it on the left, its group's first on the right. A group row: its first two presets.
+// The clicked preset (a group row: its first preset), weight 0 on the left, weight 100 on the right.
 void DuplicatesTab::ShowItem(wxTreeListItem item) {
 	const ItemInfo* info = Info(item);
 	if (!model || !rows || !data || !info || info->group >= groups.size()) {
-		viewLabels[0]->SetLabel("Clicked preset");
-		viewLabels[1]->SetLabel("Group's first preset");
+		viewLabels[0]->SetLabel("Weight 0");
+		viewLabels[1]->SetLabel("Weight 100");
 		return;
 	}
-	const auto& group = groups[info->group];
-	const size_t left = info->groupRow ? group[1] : info->member;
-	const size_t right = group[0];
-	const bool big = weightChoice->GetSelection() == 1;
-	const size_t shownRows[2] = {data->rows[left], data->rows[right]};
+	const PresetRow& row = (*rows)[data->rows[info->member]];
 	for (int v = 0; v < 2; v++) {
-		const PresetRow& row = (*rows)[shownRows[v]];
+		const bool big = v == 1;
 		std::vector<std::vector<nifly::Vector3>> verts;
 		for (size_t s = 0; s < model->Shapes().size(); s++)
 			verts.push_back(model->BuildShape(s, big ? row.big : row.small, big));
 		views[v]->ShowShapes(verts);
-		viewLabels[v]->SetLabel((v == 0 ? (info->groupRow ? "Second: " : "Clicked: ") : "Group's first: ") + row.presetName);
+		viewLabels[v]->SetLabel((big ? "Weight 100: " : "Weight 0: ") + row.presetName);
 	}
 }
 

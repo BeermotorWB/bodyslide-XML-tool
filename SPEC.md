@@ -197,8 +197,8 @@ almost-identical "big boobs with giant ass" presets) and culling them by hand.
   (columns Category, Gap = distance to the group's first preset). All groups start open; folded groups
   stay folded while they exist. Groups in file order of their first preset (a group keeps its place
   when it shrinks); members in file order.
-- Two views side by side: the clicked preset (left) and its group's first preset (right); clicking a
-  group row shows its first two presets. Weight 0 / Weight 100 switch; cameras move together.
+- Two views side by side of the clicked preset: weight 0 (left) and weight 100 (right); clicking a
+  group row shows its first preset. Cameras move together.
 - `Del` and right-click as on the other tabs, on the selected presets only (group rows are ignored).
   After a delete the preset that came after the deleted one is selected.
 

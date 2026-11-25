@@ -15,13 +15,12 @@
 class BodyModel;
 class wxChoice;
 class PreviewView;
-class wxRadioBox;
 class wxSlider;
 class wxStaticText;
 
 // The Duplicates tab (SPEC.md "6. Duplicates"): a how-close slider, the groups of look-alike presets
-// as a tree (a group row, its presets under it), and two views side by side: the clicked preset (left)
-// and its group's first preset (right).
+// as a tree (a group row, its presets under it), and two views of the clicked preset side by side:
+// weight 0 (left) and weight 100 (right).
 class DuplicatesTab : public wxPanel {
 public:
 	explicit DuplicatesTab(wxWindow* parent);
@@ -79,7 +78,6 @@ private:
 
 	wxSlider* slider = nullptr;
 	wxStaticText* sliderLabel = nullptr;
-	wxRadioBox* weightChoice = nullptr;
 	wxStaticText* summary = nullptr;
 	wxTreeListCtrl* tree = nullptr;
 	wxStaticText* viewLabels[2] = {nullptr, nullptr};
