@@ -10,7 +10,10 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <iomanip>
+#include <locale>
 #include <random>
+#include <sstream>
 
 namespace {
 
@@ -218,6 +221,56 @@ bool FindPresetBlocks(const std::string& data, std::vector<PresetBlock>& blocks,
 		pos = b.end;
 	}
 	return true;
+}
+
+bool DataWithSliderValues(const std::string& data, size_t presetIndex,
+	const std::map<std::string, float>& small, const std::map<std::string, float>& big,
+	std::string& result, std::string& error) {
+	std::vector<PresetBlock> blocks;
+	if (!FindPresetBlocks(data, blocks, error) || presetIndex >= blocks.size()) {
+		if (error.empty()) error = "preset no longer exists";
+		return false;
+	}
+	const PresetBlock& block = blocks[presetIndex];
+	const size_t close = data.rfind("</Preset", block.end);
+	if (close == std::string::npos || close < block.tagStart) {
+		error = "cannot insert slider values into this preset";
+		return false;
+	}
+	const std::string newline = data.find("\r\n") != std::string::npos ? "\r\n" : "\n";
+	tinyxml2::XMLDocument doc;
+	if (doc.Parse(data.data(), data.size()) != tinyxml2::XML_SUCCESS || !doc.FirstChildElement("SliderPresets")) {
+		error = "cannot parse preset file";
+		return false;
+	}
+	const tinyxml2::XMLElement* preset = doc.FirstChildElement("SliderPresets")->FirstChildElement("Preset");
+	for (size_t i = 0; i < presetIndex && preset; ++i) preset = preset->NextSiblingElement("Preset");
+	if (!preset) { error = "preset no longer exists"; return false; }
+	std::map<std::string, float> originalSmall, originalBig;
+	for (const auto* slider = preset->FirstChildElement("SetSlider"); slider; slider = slider->NextSiblingElement("SetSlider")) {
+		const char* name = slider->Attribute("name");
+		const char* size = slider->Attribute("size");
+		if (!name || !size) continue;
+		const float value = slider->FloatAttribute("value") / 100.0f;
+		if (std::string(size) == "small" || std::string(size) == "both") originalSmall[name] = value;
+		if (std::string(size) == "big" || std::string(size) == "both") originalBig[name] = value;
+	}
+	std::ostringstream out;
+	out.imbue(std::locale::classic());
+	out << std::setprecision(9);
+	for (const auto& [name, value] : small) {
+		const auto old = originalSmall.find(name);
+		if (old == originalSmall.end() || old->second != value)
+			out << "<SetSlider name=\"" << EscapeAttr(name, '"') << "\" size=\"small\" value=\"" << value * 100.0f << "\"/>" << newline;
+	}
+	for (const auto& [name, value] : big) {
+		const auto old = originalBig.find(name);
+		if (old == originalBig.end() || old->second != value)
+			out << "<SetSlider name=\"" << EscapeAttr(name, '"') << "\" size=\"big\" value=\"" << value * 100.0f << "\"/>" << newline;
+	}
+	result = data;
+	if (!out.str().empty()) result.insert(close, newline + out.str());
+	return VerifyPresetData(result, blocks.size(), nullptr, error);
 }
 
 std::string BlockWithName(const std::string& data, const PresetBlock& block, const std::string& newName) {

@@ -19,7 +19,7 @@ public:
 	bool OnInit() override {
 		if (!wxApp::OnInit())
 			return false;
-		if (!selfTestDir.empty() || !renameTestDir.empty() || !dupeTestDir.empty())
+		if (!selfTestDir.empty() || !renameTestDir.empty() || !dupeTestDir.empty() || adjustTest)
 			return true; // Headless; runs in OnRun
 		Theme::Apply(*this, Settings().Appearance()); // As BodySlide: before any window
 		InstallLogCollector(); // BodySlide's code logs warnings (e.g. missing textures); no pop-ups
@@ -40,6 +40,7 @@ public:
 		parser.AddOption("", "project", "Project name for --renametest");
 		parser.AddOption("", "log", "Log CSV for --renametest");
 		parser.AddOption("", "dupetest", "Compare the presets in this folder for duplicates (read only), then exit");
+		parser.AddSwitch("", "adjusttest", "Check adjustment arithmetic and preset output, then exit");
 	}
 
 	bool OnCmdLineParsed(wxCmdLineParser& parser) override {
@@ -52,10 +53,13 @@ public:
 		parser.Found("project", &project);
 		parser.Found("log", &logPath);
 		parser.Found("dupetest", &dupeTestDir);
+		adjustTest = parser.Found("adjusttest");
 		return true;
 	}
 
 	int OnRun() override {
+		if (adjustTest)
+			return RunAdjustTest(reportPath.ToUTF8().data()) ? 0 : 1;
 		if (!dupeTestDir.empty())
 			return RunDuplicateTest(dupeTestDir.ToUTF8().data(), reportPath.ToUTF8().data()) ? 0 : 1;
 		if (!renameTestDir.empty())
@@ -71,6 +75,7 @@ public:
 private:
 	wxString selfTestDir, expectedCsv, reportPath;
 	wxString renameTestDir, project, logPath, dupeTestDir;
+	bool adjustTest = false;
 };
 
 wxIMPLEMENT_APP(App);

@@ -1,4 +1,4 @@
-# bodyslide-XML-tool — Spec (v1.0)
+# bodyslide-XML-tool — Spec (v2.0)
 
 Personal tool, never distributed. Reuses BodySlide code (GPL-3.0).
 
@@ -42,7 +42,7 @@ Personal tool, never distributed. Reuses BodySlide code (GPL-3.0).
 | Location | Access |
 |---|---|
 | Game folder and everything under it | read only |
-| Preset folder picked by the user | read; written only by Rename, Recycle Bin deletes, naming nameless presets at Open, Set body, Clean file name and Set preset name to file name |
+| Preset folder picked by the user | read; written only by Rename, Recycle Bin deletes, naming nameless presets at Open, Set body, Clean file name, Set preset name to file name and Adjust Save / Save As |
 | Beside the tool's exe | ini, log |
 | `%TEMP%\bodyslide-XML-tool-res-<hash>\` | the built-in preview shaders, unpacked once per build |
 
@@ -320,5 +320,27 @@ Categories set by hand carry over.
   distances and group counts at several slider positions.
 
 ## Later / to discuss
+
+## Adjust preset range
+
+- An **Adjust** tab adjusts one preset's weight range while keeping its proportions.
+- The preset list is on the left. Two preview panes show the selected preset: low weight
+  (weight 0) on the left and high weight (weight 100) on the right, with synchronized cameras.
+- A low-weight control sits above the left preview and a high-weight control above the right;
+  each control displays its selected weight value beneath it. Changing a control updates its
+  corresponding preview.
+- The user chooses the original weight values that become the adjusted preset's weight 0 and
+  weight 100. Each control ranges from −100% to 200%; typed values cannot exceed those limits.
+  Reversed endpoints are supported.
+- The controls adjust the whole preset; individual BodySlide sliders are not shown or edited.
+- For a slider unknown to the selected body, interpolate when both endpoint values are present;
+  leave the slider unchanged when either endpoint is missing.
+- **Save** overwrites the selected preset; **Save As** creates a copy in the open preset folder.
+- Save and Save As buttons are at the top and also available from the preset list's right-click menu.
+- Delete or the right-click menu sends the selected preset's whole file to the Recycle Bin, with undo,
+  then selects the next available preset.
+- Unsaved Adjust-tab changes are discarded silently when switching presets, leaving the tab, deleting,
+  opening or rescanning a folder, changing the body or settings, or closing the application.
+- The game folder remains read only. Combining presets and Split Mix are out of scope.
 
 

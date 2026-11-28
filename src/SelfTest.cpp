@@ -2,10 +2,12 @@
 
 #include "BodyModel.h"
 #include "Duplicates.h"
+#include "PresetFile.h"
 #include "PresetScan.h"
 #include "Rename.h"
 #include "Settings.h"
 #include "Sorter.h"
+#include "tinyxml2.h"
 
 #include <algorithm>
 #include <chrono>
@@ -82,6 +84,46 @@ std::map<std::string, Expected> ReadExpected(const std::string& path, std::strin
 }
 
 } // namespace
+
+bool RunAdjustTest(const std::string& reportPath) {
+	std::ostringstream report;
+	bool pass = true;
+	auto check = [&](bool ok, const char* label) {
+		report << (ok ? "PASS " : "FAIL ") << label << '\n';
+		if (!ok) pass = false;
+	};
+	BodyModel model;
+	const std::map<std::string, float> low = {{"paired", 0.2f}, {"low-only", 0.3f}};
+	const std::map<std::string, float> high = {{"paired", 0.8f}, {"high-only", 0.9f}};
+	const auto at75 = model.ValuesAtWeight(low, high, 75.0f, true);
+	const auto atNegative = model.ValuesAtWeight(low, high, -100.0f, false);
+	const auto at200 = model.ValuesAtWeight(low, high, 200.0f, true);
+	check(std::fabs(at75.at("paired") - 0.65f) < 0.00001f, "interpolate at 75 percent");
+	check(std::fabs(atNegative.at("paired") + 0.4f) < 0.00001f && std::fabs(at200.at("paired") - 1.4f) < 0.00001f, "extrapolate beyond endpoints");
+	check(atNegative.at("low-only") == 0.3f && !atNegative.count("high-only") && at75.at("high-only") == 0.9f && !at75.count("low-only"), "preserve incomplete unknown sliders");
+	const auto reversedLow = model.ValuesAtWeight(low, high, 100.0f, false);
+	const auto reversedHigh = model.ValuesAtWeight(low, high, 0.0f, true);
+	check(reversedLow.at("paired") == high.at("paired") && reversedHigh.at("paired") == low.at("paired"), "reverse endpoints");
+	const std::string data = "\xEF\xBB\xBF<SliderPresets>\r\n<Preset name=\"first\"><SetSlider name=\"paired\" size=\"small\" value=\"20\"/><SetSlider name=\"paired\" size=\"big\" value=\"80\"/></Preset>\r\n<Preset name=\"second\"><SetSlider name=\"other\" size=\"both\" value=\"42\"/></Preset>\r\n</SliderPresets>\r\n";
+	std::string output, error;
+	check(DataWithSliderValues(data, 0, {{"paired", 0.2f}}, {{"paired", 0.8f}}, output, error) && output == data, "unchanged values preserve bytes");
+	error.clear();
+	check(DataWithSliderValues(data, 0, {{"paired", 0.2f}}, {{"paired", 0.65f}}, output, error), "write adjusted value");
+	check(output.rfind("\xEF\xBB\xBF", 0) == 0 && output.find("<Preset name=\"second\"><SetSlider name=\"other\" size=\"both\" value=\"42\"/></Preset>") != std::string::npos, "preserve BOM and other preset bytes");
+	tinyxml2::XMLDocument doc;
+	float lastBig = -1.0f;
+	if (doc.Parse(output.data(), output.size()) == tinyxml2::XML_SUCCESS) {
+		const auto* root = doc.FirstChildElement("SliderPresets");
+		const auto* preset = root ? root->FirstChildElement("Preset") : nullptr;
+		for (const auto* slider = preset ? preset->FirstChildElement("SetSlider") : nullptr; slider; slider = slider->NextSiblingElement("SetSlider"))
+			if (slider->Attribute("name", "paired") && slider->Attribute("size", "big")) lastBig = slider->FloatAttribute("value");
+	}
+	check(std::fabs(lastBig - 65.0f) < 0.001f, "written value uses BodySlide's last-entry rule");
+	std::ofstream out(std::filesystem::u8path(reportPath), std::ios::binary);
+	if (!out) return false;
+	out << (pass ? "PASS\n" : "FAIL\n") << report.str();
+	return pass && static_cast<bool>(out);
+}
 
 bool RunSelfTest(const std::string& presetsDir, const std::string& expectedCsv, const std::string& reportPath) {
 	std::ostringstream rep;

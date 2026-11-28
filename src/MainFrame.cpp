@@ -1,5 +1,6 @@
 #include "MainFrame.h"
 
+#include "AdjustTab.h"
 #include "CleanNames.h"
 #include "Duplicates.h"
 #include "Undo.h"
@@ -33,6 +34,7 @@
 #include <wx/utils.h>
 
 #include <algorithm>
+#include <filesystem>
 #include <map>
 #include <numeric>
 #include <set>
@@ -142,6 +144,16 @@ MainFrame::MainFrame()
 	preview->onStatus = [this](const wxString& text) { SetStatusText(text, StatusPreview); };
 	notebook->AddPage(preview, "Preview");
 
+	adjust = new AdjustTab(notebook);
+	adjust->SetRows(&rows);
+	adjust->onSave = [this](size_t index, int low, int high, bool as) { return SaveAdjustment(index, low, high, as); };
+	adjust->onDelete = [this](const std::vector<size_t>& selected) { DeleteFilesOf(selected); };
+	notebook->AddPage(adjust, "Adjust");
+	notebook->Bind(wxEVT_NOTEBOOK_PAGE_CHANGING, [this, notebook](wxBookCtrlEvent& event) {
+		if (event.GetOldSelection() != wxNOT_FOUND && notebook->GetPage(event.GetOldSelection()) == adjust) adjust->DiscardChanges();
+		event.Skip();
+	});
+
 	duplicates = new DuplicatesTab(notebook);
 	duplicates->SetRows(&rows);
 	duplicates->onDelete = [this](const std::vector<size_t>& selected) { DeleteFilesOf(selected); };
@@ -151,10 +163,12 @@ MainFrame::MainFrame()
 	// Preview lighting: one setting for both tabs, saved in the ini.
 	const Lighting lighting = LightingFromName(settings.PreviewLighting());
 	preview->SetLighting(lighting);
+	adjust->SetLighting(lighting);
 	duplicates->SetLighting(lighting);
 	auto lightingChanged = [this](Lighting l) {
 		settings.SetPreviewLighting(LightingName(l));
 		preview->SetLighting(l);
+		adjust->SetLighting(l);
 		duplicates->SetLighting(l);
 	};
 	preview->onLightingChanged = lightingChanged;
@@ -247,6 +261,7 @@ void MainFrame::LoadBodies() {
 		model.reset();
 		modelBody.clear();
 		preview->SetModel(nullptr);
+		adjust->SetModel(nullptr);
 		if (wxFileName::DirExists(dir))
 			wxMessageBox("No slider set that builds femalebody was found.\n\nLooked in:\n" + dir + "\\SliderSets",
 						 "bodyslide-XML-tool", wxOK | wxICON_WARNING, this);
@@ -326,6 +341,7 @@ bool MainFrame::EnsureModel() {
 		model.reset();
 		modelBody.clear();
 		preview->SetModel(nullptr);
+		adjust->SetModel(nullptr);
 		duplicates->SetModel(nullptr);
 		StopDuplicates("No body loaded");
 		wxMessageBox("The body could not be loaded, so nothing can be sorted or previewed.\n\n" + wxString::FromUTF8(error),
@@ -335,6 +351,7 @@ bool MainFrame::EnsureModel() {
 	model = loaded;
 	modelBody = body.setName;
 	preview->SetModel(model);
+	adjust->SetModel(model);
 	duplicates->SetModel(model);
 	StopDuplicates("Comparing after sorting...");
 	return true;
@@ -408,8 +425,67 @@ void MainFrame::OnSortDone(int generation, std::vector<SortResult> results) {
 void MainFrame::FillList() {
 	RefreshPresetList({});
 	preview->RefreshList();
+	adjust->RefreshList();
 	duplicates->RefreshList();
 	UpdateSummary();
+}
+
+bool MainFrame::SaveAdjustment(size_t index, int low, int high, bool saveAs) {
+	if (!model || index >= rows.size() || folder.empty()) return false;
+	const PresetRow row = rows[index];
+	std::error_code ec;
+	const auto destination = std::filesystem::weakly_canonical(std::filesystem::path(folder.ToStdWstring()), ec);
+	if (ec) { wxMessageBox("Cannot resolve the preset folder.", "Adjust", wxOK | wxICON_ERROR, this); return false; }
+	const auto game = std::filesystem::weakly_canonical(std::filesystem::path(settings.GamePath().ToStdWstring()).parent_path(), ec);
+	if (ec || settings.GamePath().empty()) { wxMessageBox("Cannot resolve the game folder.", "Adjust", wxOK | wxICON_ERROR, this); return false; }
+	auto dirIt = destination.begin();
+	bool withinGame = true;
+	for (auto gameIt = game.begin(); gameIt != game.end(); ++gameIt, ++dirIt) {
+		if (dirIt == destination.end() || wxString(dirIt->wstring()).CmpNoCase(wxString(gameIt->wstring())) != 0) { withinGame = false; break; }
+	}
+	if (withinGame) { wxMessageBox("The game folder is read only. Open a preset folder outside it to save adjustments.", "Adjust", wxOK | wxICON_WARNING, this); return false; }
+
+	const auto current = ScanFile(folder, row.fileName);
+	if (row.presetIndex < 0 || static_cast<size_t>(row.presetIndex) >= current.size() ||
+		current[row.presetIndex].presetName != row.presetName || current[row.presetIndex].small != row.small || current[row.presetIndex].big != row.big) {
+		wxMessageBox("The preset has changed on disk. Rescan before saving.", "Adjust", wxOK | wxICON_WARNING, this);
+		return false;
+	}
+	const wxString source = wxFileName(folder, row.fileName).GetFullPath();
+	wxString target = source;
+	if (saveAs) {
+		wxFileDialog dialog(this, "Save adjusted preset", folder, row.presetName + ".xml", "XML files (*.xml)|*.xml", wxFD_SAVE);
+		if (dialog.ShowModal() != wxID_OK) return false;
+		target = dialog.GetPath();
+		const auto targetDir = std::filesystem::weakly_canonical(std::filesystem::path(target.ToStdWstring()).parent_path(), ec);
+		if (ec || wxString(targetDir.wstring()).CmpNoCase(wxString(destination.wstring())) != 0) {
+			wxMessageBox("Save As must use the open preset folder.", "Adjust", wxOK | wxICON_WARNING, this);
+			return false;
+		}
+		if (wxFileName::FileExists(target)) { wxMessageBox("That file already exists; choose a different name.", "Adjust", wxOK | wxICON_WARNING, this); return false; }
+	}
+	std::string data, output, error;
+	if (!ReadFileBytes(source.ToStdWstring(), data)) { wxMessageBox("Cannot read the preset file.", "Adjust", wxOK | wxICON_ERROR, this); return false; }
+	const auto small = low == 0 ? row.small : model->ValuesAtWeight(row.small, row.big, static_cast<float>(low), false);
+	const auto big = high == 100 ? row.big : model->ValuesAtWeight(row.small, row.big, static_cast<float>(high), true);
+	if (!DataWithSliderValues(data, static_cast<size_t>(row.presetIndex), small, big, output, error)) {
+		wxMessageBox(wxString::FromUTF8(error), "Adjust", wxOK | wxICON_ERROR, this); return false;
+	}
+	if (saveAs) {
+		std::vector<PresetBlock> blocks;
+		if (!FindPresetBlocks(output, blocks, error) || static_cast<size_t>(row.presetIndex) >= blocks.size()) return false;
+		output = SplitFile(output, blocks, static_cast<size_t>(row.presetIndex), std::string(wxFileName(target).GetName().ToUTF8()));
+		if (!VerifyPresetData(output, 1, nullptr, error)) { wxMessageBox(wxString::FromUTF8(error), "Adjust", wxOK | wxICON_ERROR, this); return false; }
+	}
+	StopSort();
+	StopDuplicates("Comparing after sorting...");
+	BeginStep(true);
+	const bool written = WriteFileSafely(target.ToStdWstring(), output, !saveAs, error);
+	EndStep(saveAs ? "Save adjusted preset as" : "Save adjusted preset");
+	if (!written) { wxMessageBox(wxString::FromUTF8(error), "Adjust", wxOK | wxICON_ERROR, this); StartSort(); return false; }
+	AppendLog(settings.LogPath().ToStdWstring(), {{std::string(folder.ToUTF8()), std::string(row.fileName.ToUTF8()), std::string(row.presetName.ToUTF8()), std::string(wxFileName(target).GetFullName().ToUTF8()), std::string(row.category.ToUTF8()), row.categorySetByUser, saveAs ? "adjust save as" : "adjust save"}});
+	CallAfter(&MainFrame::Scan);
+	return true;
 }
 
 // The list asks for the rows on screen only (VirtualList), so this is cheap for any number of rows.
@@ -552,14 +628,17 @@ std::vector<size_t> MainFrame::SelectedRows() const {
 }
 
 void MainFrame::OnOpenFolder(wxCommandEvent&) {
+	adjust->DiscardChanges();
 	OpenFolder();
 }
 
 void MainFrame::OnRescan(wxCommandEvent&) {
+	adjust->DiscardChanges();
 	Scan();
 }
 
 void MainFrame::OnSettings(wxCommandEvent&) {
+	adjust->DiscardChanges();
 	SettingsDialog dlg(this, settings.GamePath(), settings.Appearance());
 	if (dlg.ShowModal() != wxID_OK)
 		return;
@@ -578,11 +657,12 @@ void MainFrame::OnSettings(wxCommandEvent&) {
 }
 
 void MainFrame::OnExit(wxCommandEvent&) {
-	Close(true);
+	Close();
 }
 
 // Another body: every preset is sorted again and categories set by hand are dropped.
 void MainFrame::OnBodyChanged(wxCommandEvent& event) {
+	adjust->DiscardChanges();
 	const int pick = event.GetSelection();
 	if (pick == wxNOT_FOUND)
 		return;
@@ -1003,6 +1083,26 @@ void MainFrame::OnListKeyDown(wxListEvent& event) {
 void MainFrame::DeleteFilesOf(const std::vector<size_t>& rowIndices) {
 	if (folder.empty() || rowIndices.empty())
 		return;
+	std::error_code ec;
+	const auto presetDir = std::filesystem::weakly_canonical(std::filesystem::path(folder.ToStdWstring()), ec);
+	if (ec || settings.GamePath().empty()) {
+		wxMessageBox("Cannot verify the preset folder is outside the game folder.", "Delete", wxOK | wxICON_ERROR, this);
+		return;
+	}
+	const auto gameDir = std::filesystem::weakly_canonical(std::filesystem::path(settings.GamePath().ToStdWstring()).parent_path(), ec);
+	if (ec) {
+		wxMessageBox("Cannot verify the game folder.", "Delete", wxOK | wxICON_ERROR, this);
+		return;
+	}
+	auto presetIt = presetDir.begin();
+	bool withinGame = true;
+	for (auto gameIt = gameDir.begin(); gameIt != gameDir.end(); ++gameIt, ++presetIt) {
+		if (presetIt == presetDir.end() || wxString(presetIt->wstring()).CmpNoCase(wxString(gameIt->wstring())) != 0) { withinGame = false; break; }
+	}
+	if (withinGame) {
+		wxMessageBox("The game folder is read only. Presets there cannot be deleted.", "Delete", wxOK | wxICON_WARNING, this);
+		return;
+	}
 	const bool wasSorting = sorting;
 	StopSort();
 	StopDuplicates("Comparing again...");

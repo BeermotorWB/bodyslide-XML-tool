@@ -22,6 +22,7 @@ class wxStaticText;
 class wxTextCtrl;
 
 class DuplicatesTab;
+class AdjustTab;
 class PreviewTab;
 class VirtualList;
 struct DuplicateData;
@@ -92,6 +93,7 @@ private:
 	bool MatchesFilter(const PresetRow& row) const;
 	void UpdateRenameButton();
 	void OnProgressTimer(wxTimerEvent& event);
+	bool SaveAdjustment(size_t index, int low, int high, bool saveAs);
 
 	Settings settings;
 	std::string resourceDir; // Built-in shaders, unpacked (GameSetup.h)
@@ -133,6 +135,7 @@ private:
 	wxStaticText* folderLabel = nullptr;
 	wxChoice* bodyChoice = nullptr;
 	PreviewTab* preview = nullptr;
+	AdjustTab* adjust = nullptr;
 	DuplicatesTab* duplicates = nullptr;
 	std::thread dupThread;
 	std::atomic<bool> dupCancel{false};

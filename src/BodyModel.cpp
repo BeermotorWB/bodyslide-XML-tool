@@ -146,6 +146,29 @@ bool BodyModel::Load(const std::string& bodySlideDir, const BodyEntry& body, std
 	return true;
 }
 
+std::map<std::string, float> BodyModel::ValuesAtWeight(const std::map<std::string, float>& small,
+	const std::map<std::string, float>& big, float weight, bool outputBig) const {
+	std::map<std::string, float> result = outputBig ? big : small;
+	std::set<std::string> known;
+	for (size_t i = 0; i < sliders.size(); ++i) {
+		const Slider& slider = sliders[i];
+		known.insert(slider.name);
+		if (slider.zap || slider.clamp || slider.toggle)
+			continue;
+		const auto lo = small.find(slider.name);
+		const auto hi = big.find(slider.name);
+		const float low = lo == small.end() ? defSmall[i] : lo->second;
+		const float high = hi == big.end() ? defBig[i] : hi->second;
+		result[slider.name] = (high * weight + low * (100.0f - weight)) / 100.0f;
+	}
+	for (const auto& [name, low] : small) {
+		const auto high = big.find(name);
+		if (!known.count(name) && high != big.end())
+			result[name] = (high->second * weight + low * (100.0f - weight)) / 100.0f;
+	}
+	return result;
+}
+
 std::vector<nifly::Vector3> BodyModel::BuildShape(size_t shapeIndex, const std::map<std::string, float>& values, bool big) const {
 	const Shape& shape = shapes[shapeIndex];
 	std::vector<Slider> set = sliders;

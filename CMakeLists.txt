@@ -32,6 +32,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${BSXT_RES_FILES}
 bsxt_embed_files("${CMAKE_CURRENT_BINARY_DIR}/EmbeddedRes.cpp" "${BSXT_RES_BASE}" ${BSXT_RES_FILES})
 
 add_executable(bodyslide-XML-tool WIN32
+	src/AdjustTab.cpp
 	src/App.cpp
 	src/BodyModel.cpp
 	src/Classify.cpp

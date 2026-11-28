@@ -14,3 +14,6 @@ bool RunRenameTest(const std::string& presetsDir, const std::string& project, co
 
 // Headless duplicate comparison on a folder (read only): distances, group counts per slider position.
 bool RunDuplicateTest(const std::string& presetsDir, const std::string& reportPath);
+
+// Checks adjustment arithmetic and preset output using in-memory fixtures.
+bool RunAdjustTest(const std::string& reportPath);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <map>
 #include <vector>
 
 // Byte-faithful work on preset files (CLAUDE.md "Preset file gotchas"): only the intended
@@ -41,6 +42,11 @@ std::string SplitFileAsIs(const std::string& data, const std::vector<PresetBlock
 // Well-formed, root <SliderPresets>, `count` <Preset> elements; with `names`, the presets' names
 // (UTF-8, entities decoded) must be exactly these, in order.
 bool VerifyPresetData(const std::string& data, size_t count, const std::vector<std::string>* names, std::string& error);
+
+// Add effective slider values at the end of one preset, preserving its existing bytes.
+bool DataWithSliderValues(const std::string& data, size_t presetIndex,
+	const std::map<std::string, float>& small, const std::map<std::string, float>& big,
+	std::string& result, std::string& error);
 
 size_t CountCR(const std::string& data);
 

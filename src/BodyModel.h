@@ -47,6 +47,9 @@ public:
 		return BuildShape(measured, values, big);
 	}
 	std::vector<nifly::Vector3> BuildShape(size_t shape, const std::map<std::string, float>& values, bool big) const;
+	// Calculate the selected body's continuous sliders at a weight, using its defaults for omitted values.
+	std::map<std::string, float> ValuesAtWeight(const std::map<std::string, float>& small,
+		const std::map<std::string, float>& big, float weight, bool outputBig) const;
 
 	// Weighted Muscle* score for one weight's slider values (old app, prototype measure_presets.py).
 	float MuscleScore(const std::map<std::string, float>& values) const;
