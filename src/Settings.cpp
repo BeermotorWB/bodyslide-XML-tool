@@ -7,7 +7,7 @@
 Settings::Settings() {
 	wxFileName ini(wxStandardPaths::Get().GetExecutablePath());
 	ini.SetExt("ini");
-	iniPath = ini.GetFullPath();
+	const wxString iniPath = ini.GetFullPath();
 	config = std::make_unique<wxFileConfig>(wxEmptyString, wxEmptyString, iniPath, wxEmptyString, wxCONFIG_USE_LOCAL_FILE);
 }
 

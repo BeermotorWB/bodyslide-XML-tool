@@ -26,10 +26,6 @@ void Apply(wxApp& app, const wxString& appearance) {
 		   (mode == wxApp::Appearance::System && wxSystemSettings::GetAppearance().AreAppsDark());
 }
 
-bool IsDark() {
-	return dark;
-}
-
 wxColour PreviewBackground() {
 	return Pick(wxColour(210, 210, 210), wxColour(60, 60, 60));
 }

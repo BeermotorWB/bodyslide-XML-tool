@@ -60,12 +60,10 @@ public:
 
 	const std::vector<Shape>& Shapes() const { return shapes; }
 	nifly::NifFile* Nif() const { return nif.get(); } // The set's source NIF, for the preview
-	const std::string& SetName() const { return setName; }
 
 private:
 	std::vector<float> ResolveSliderValues(const std::map<std::string, float>& values, bool big) const;
 
-	std::string setName;
 	std::unique_ptr<nifly::NifFile> nif;
 	std::vector<Shape> shapes;
 	size_t measured = 0;

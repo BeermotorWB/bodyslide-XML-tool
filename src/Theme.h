@@ -12,7 +12,6 @@ namespace Theme {
 
 // "System", "Light" or "Dark" (the ini value). Call before any window exists.
 void Apply(wxApp& app, const wxString& appearance);
-bool IsDark();
 
 wxColour PreviewBackground(); // Behind the 3D bodies
 

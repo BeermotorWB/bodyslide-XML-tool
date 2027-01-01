@@ -260,10 +260,8 @@ Girths MeasureBody(const std::vector<nifly::Vector3>& verts, const std::vector<s
 			double val = band.kind == Kind::Torso ? TorsoGirth(loops, z) : band.kind == Kind::Leg ? LegGirth(loops) : ArmGirth(loops);
 			if (val == 0.0)
 				continue;
-			if (val < 0) { // thigh estimate
-				g.thighsTouch = true;
+			if (val < 0) // thigh estimated from the merged loop of both legs
 				val = -val;
-			}
 			if (!have || (band.takeMax ? val > best : val < best))
 				best = val;
 			have = true;

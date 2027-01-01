@@ -83,7 +83,6 @@ bool BodyModel::Load(const std::string& bodySlideDir, const BodyEntry& body, std
 		return false;
 	}
 	set.SetBaseDataPath(bodySlideDir + PathSepStr + "ShapeData");
-	setName = body.setName;
 
 	const std::string nifPath = set.GetInputFileName();
 	std::fstream file;

@@ -26,7 +26,6 @@ struct Thresholds {
 struct BodyFeatures {
 	Girths w0, w100;
 	double bust = 0, waist = 0, hips = 0, thigh = 0, arm = 0, muscle = 0;
-	bool thighsTouch = false;
 };
 
 BodyFeatures MeasurePreset(const BodyModel& model, const std::map<std::string, float>& small,

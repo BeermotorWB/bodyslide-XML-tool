@@ -33,7 +33,6 @@ BodyFeatures MeasurePreset(const BodyModel& model, const std::map<std::string, f
 	f.thigh = (f.w0.thigh + f.w100.thigh) / 2;
 	f.arm = (f.w0.arm + f.w100.arm) / 2;
 	f.muscle = (Round(model.MuscleScore(small, false), 0.001) + Round(model.MuscleScore(big, true), 0.001)) / 2;
-	f.thighsTouch = f.w0.thighsTouch || f.w100.thighsTouch;
 	return f;
 }
 

@@ -14,8 +14,6 @@ public:
 	Settings();
 	~Settings();
 
-	wxString IniPath() const { return iniPath; }
-
 	// The game executable the user picked (e.g. SkyrimSE.exe).
 	wxString GamePath() const;
 	void SetGamePath(const wxString& path);
@@ -54,6 +52,5 @@ private:
 	wxString Read(const wxString& key) const;
 	void Write(const wxString& key, const wxString& value);
 
-	wxString iniPath;
 	std::unique_ptr<wxFileConfig> config;
 };
