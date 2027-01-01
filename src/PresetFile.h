@@ -4,7 +4,7 @@
 #include <map>
 #include <vector>
 
-// Byte-faithful work on preset files (CLAUDE.md "Preset file gotchas"): only the intended
+// Byte-faithful work on preset files (SPEC.md): only the intended
 // attribute bytes or whole <Preset> blocks change; BOM, line endings and everything else stay as authored.
 // No XML is ever re-serialized.
 
