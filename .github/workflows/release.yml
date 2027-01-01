@@ -1,0 +1,65 @@
+# A pushed version tag (v2.0) builds the program and makes a DRAFT release with the zip.
+# Started by hand from the Actions tab, it only builds, as a check.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write # To create the draft release
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Check that the tag matches src/Version.h
+        if: github.ref_type == 'tag'
+        run: |
+          $version = [regex]::Match((Get-Content -Raw src/Version.h), 'BSXT_VERSION_SHORT "([^"]+)"').Groups[1].Value
+          if ($env:GITHUB_REF_NAME -ne "v$version") { throw "Tag $env:GITHUB_REF_NAME does not match version $version in src/Version.h" }
+
+      - name: Build
+        run: |
+          # No generator is named: CMake picks the newest installed Visual Studio.
+          $vsWhere = Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = & $vsWhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs) { throw 'No Visual Studio with the x64 C++ tools was found.' }
+          Write-Output "Visual Studio: $vs"
+          $cmake = Join-Path $vs 'Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe'
+          & $cmake -S . -B build/msvc -A x64 `
+            "-DCMAKE_TOOLCHAIN_FILE=$vs/VC/vcpkg/scripts/buildsystems/vcpkg.cmake" `
+            -DVCPKG_TARGET_TRIPLET=x64-windows-static-release `
+            "-DVCPKG_INSTALLED_DIR=$env:GITHUB_WORKSPACE/build/vcpkg_installed" `
+            "-DVCPKG_OVERLAY_TRIPLETS=$env:GITHUB_WORKSPACE/external/bodyslide/.github/vcpkg-triplets"
+          if ($LASTEXITCODE) { throw "Configure failed: $LASTEXITCODE" }
+          & $cmake --build build/msvc --config RelWithDebInfo --parallel
+          if ($LASTEXITCODE) { throw "Build failed: $LASTEXITCODE" }
+
+      - name: Self-test
+        run: |
+          $exe = Resolve-Path build/msvc/RelWithDebInfo/bodyslide-XML-tool.exe
+          $report = Join-Path $env:RUNNER_TEMP 'adjust.txt'
+          $test = Start-Process $exe -ArgumentList "--adjusttest --report `"$report`"" -Wait -PassThru
+          if (Test-Path $report) { Get-Content $report }
+          if ($test.ExitCode) { throw "Self-test failed: $($test.ExitCode)" }
+
+      - name: Create the draft release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $zip = "bodyslide-XML-tool-$($env:GITHUB_REF_NAME.Substring(1)).zip"
+          Compress-Archive -Path build/msvc/RelWithDebInfo/bodyslide-XML-tool.exe, LICENSE, README.md -DestinationPath $zip
+          "SHA-256: $((Get-FileHash $zip -Algorithm SHA256).Hash)" | Tee-Object notes.txt
+          gh release create $env:GITHUB_REF_NAME $zip --draft --verify-tag --title "bodyslide-XML-tool $($env:GITHUB_REF_NAME.Substring(1))" --notes-file notes.txt
+          if ($LASTEXITCODE) { throw "Release failed: $LASTEXITCODE" }
