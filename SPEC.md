@@ -97,16 +97,15 @@ to 0.01 and muscle to 0.001, then averaged (as the old app).
 Sorting runs by itself after Open and Rescan, on all cores, with progress in the status bar.
 
 Measurements (tape-measure girth = convex-hull perimeter of a horizontal cross-section):
-bust, waist, hips, thigh, arm. Muscle score from the 9 `Muscle*` sliders, weighted by morph
-strength. Exact bands and rules carried over from the previous app's working classifier
-(verified by Testing, Set A).
+bust, waist, hips, thigh, arm. The muscle score uses the morph values applied by the mesh builder
+for the 9 `Muscle*` sliders, weighted by morph strength. The measurement bands come from the previous app. Compact build rules take precedence.
 
 | # | Category | Rule (first match wins) |
 |---|---|---|
-| 1 | Muscular | muscle ≥ 0.25 |
-| 2 | Thick | waist / max(bust, hips) ≥ 0.72 |
-| 3 | Petite | bust ≤ 66.0 and hips ≤ 65.5 and thigh ≤ 44.5 |
-| 4 | Slim | bust ≤ 69.0 and hips ≤ 67.0 and waist ≤ 44.5 |
+| 1 | Petite | hips ≤ 65.5 and thigh ≤ 44.5, with either bust ≤ 66.0 or waist within the Slim waist limit |
+| 2 | Slim | bust ≤ 69.0 and hips ≤ 67.0 and waist ≤ 44.5 |
+| 3 | Muscular | muscle ≥ 0.25 |
+| 4 | Thick | waist / max(bust, hips) ≥ 0.72 |
 | 5 | Buxom | bust − hips ≥ 6.0 |
 | 6 | Pear | hips − bust ≥ 3.0 |
 | 7 | Voluptuous | bust ≥ 75.0 and hips ≥ 72.0 |
@@ -122,7 +121,8 @@ strength. Exact bands and rules carried over from the previous app's working cla
 - **Sort rules...** button (Presets tab, enabled once sorted): a dialog with the 9 rules in their fixed
   order and only their numbers editable; a count per category (`22 -> 31` while editing); every sorted
   CBBE preset with its bust, waist, hips, thigh, arm and muscle values and its category now and with the
-  edited numbers (changes marked); the preset selected on the Presets tab shown first. **Reset to stock**
+  edited numbers (changes marked). If a compact build takes precedence, the matching shape trait
+  appears in parentheses. The preset selected on the Presets tab is shown first. **Reset to stock**
   restores the table above. OK saves the numbers in the ini (stock values aren't stored) and works the
   categories out again from the stored measurements, without rebuilding; categories set by hand stay.
 
@@ -185,10 +185,10 @@ almost-identical "big boobs with giant ass" presets) and culling them by hand.
 
 - Only sorted CBBE presets are compared. Only the folder the user opened is read; never the game's
   `SliderPresets` unless the user opens that folder.
-- "The same" = they **look** the same: each preset is built on the body (measured shape, weight 0 and
-  100) and every pair is compared by the mean distance between matching vertices (about 3000 sampled
-  vertices), weight 0 and 100 averaged, in game units. Runs on all cores after each sort; cleared and
-  run again after Rescan, delete or a body change.
+- For each weight, compare five relative girth differences and the mean distance between matching
+  sampled vertices relative to body height. Cap the largest girth difference at the second largest
+  and average the signals. The displayed gap is the larger of the two weight scores, in percent.
+  Runs on all cores again after each sort, Rescan, delete or a body change.
 - **How close** slider from "copies" to "look-alikes"; groups update while dragging. Its range is the
   closest 2% of all pairs; default 10% of that range. The range stays the same after deletes and
   rescans; it's measured again only for another folder or body.
@@ -197,6 +197,8 @@ almost-identical "big boobs with giant ass" presets) and culling them by hand.
   (columns Category, Gap = distance to the group's first preset). All groups start open; folded groups
   stay folded while they exist. Groups in file order of their first preset (a group keeps its place
   when it shrinks); members in file order.
+- **Filter:** type part of a preset or file name and press Enter (capitals ignored). A match shows its
+  entire duplicate group. Empty + Enter shows all groups. The filter does not change group membership.
 - Two views side by side of the clicked preset: weight 0 (left) and weight 100 (right); clicking a
   group row shows its first preset. Cameras move together.
 - `Del` and right-click as on the other tabs, on the selected presets only (group rows are ignored).
@@ -309,7 +311,8 @@ Categories set by hand carry over.
 
 - Test data lives in `tests\` and is **never tracked in git** (`tests/`, `testdata/`, `testdataforrename/` are ignored).
 - **Set A (regression):** the old 390 presets plus the prototype's expected categories,
-  in `tests\setA\`. Every CBBE preset's category must match; girths must be within ±0.1.
+  in `tests\setA\`. Girths must be within ±0.1. The report compares categories with the old rules
+  so the effects of compact build taking precedence can be reviewed.
   Unknown presets (outfit name in `set=`) are skipped. Run headless:
   `bodyslide-XML-tool.exe --selftest <presets dir> --expected <csv> --report <file>`.
 - **Set B (robustness):** a fresh dump from the user, in `tests\setB\`. Covers parse, Empty/Invalid,
@@ -317,13 +320,17 @@ Categories set by hand carry over.
   Rename runs headless on a **scratch copy** only:
   `bodyslide-XML-tool.exe --renametest <dir> --project <name> --log <csv> --report <file>`.
 - **Duplicates** (read only): `bodyslide-XML-tool.exe --dupetest <dir> --report <file>` reports pair
-  distances and group counts at several slider positions.
+  gaps and group counts at several slider positions. Add `--dupe-pair-details` for two comparable
+  presets to report per-weight girths and raw mesh distances, overall categories and shape traits.
+  Add `--dupe-group-slider <0–100>` to list every group and its members at that slider position.
 
 ## Later / to discuss
 
 ## Adjust preset range
 
 - An **Adjust** tab adjusts one preset's weight range while keeping its proportions.
+- **Filter:** type part of a preset or file name and press Enter (capitals ignored). Empty + Enter
+  shows all presets.
 - The preset list is on the left. Two preview panes show the selected preset: low weight
   (weight 0) on the left and high weight (weight 100) on the right, with synchronized cameras.
 - A low-weight control sits above the left preview and a high-weight control above the right;

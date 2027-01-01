@@ -74,7 +74,9 @@ private:
 	// Remembered while the tree is emptied for a new comparison: the selected item, and the one after it
 	// (selected instead when the selected one was deleted).
 	wxString keepKey, nextKey;
+	wxString filterText;
 	bool keepIsGroup = false;
+	bool viewsHaveBody = false;
 
 	wxSlider* slider = nullptr;
 	wxStaticText* sliderLabel = nullptr;

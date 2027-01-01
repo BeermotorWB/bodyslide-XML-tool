@@ -51,8 +51,8 @@ public:
 	std::map<std::string, float> ValuesAtWeight(const std::map<std::string, float>& small,
 		const std::map<std::string, float>& big, float weight, bool outputBig) const;
 
-	// Weighted Muscle* score for one weight's slider values (old app, prototype measure_presets.py).
-	float MuscleScore(const std::map<std::string, float>& values) const;
+	// Weighted Muscle* score using the morph values applied at the selected weight.
+	float MuscleScore(const std::map<std::string, float>& values, bool big) const;
 
 	// The measured (biggest) shape
 	const std::vector<std::array<uint16_t, 3>>& Triangles() const { return shapes[measured].tris; }
@@ -63,6 +63,8 @@ public:
 	const std::string& SetName() const { return setName; }
 
 private:
+	std::vector<float> ResolveSliderValues(const std::map<std::string, float>& values, bool big) const;
+
 	std::string setName;
 	std::unique_ptr<nifly::NifFile> nif;
 	std::vector<Shape> shapes;
@@ -70,6 +72,6 @@ private:
 	std::vector<Slider> sliders; // BodySlide's sliders, values at 0
 	std::vector<float> defSmall, defBig; // Set defaults per slider, as fractions
 	mutable DiffDataSets diffs; // ApplyDiff only reads once every set is materialized in Load
-	std::map<std::string, double> muscleStrength; // sum of |x|+|y|+|z| over the morph
+	std::map<size_t, double> muscleStrength; // Slider index to sum of |x|+|y|+|z| over its morph
 	double muscleTotal = 0.0;
 };

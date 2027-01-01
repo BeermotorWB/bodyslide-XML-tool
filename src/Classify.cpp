@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <cmath>
 
-const char* const kCategoryNames[9] = {"Muscular", "Thick", "Petite", "Slim", "Buxom", "Pear", "Voluptuous", "Hourglass", "Natural"};
+const char* const kCategoryNames[9] = {"Petite", "Slim", "Muscular", "Thick", "Buxom", "Pear", "Voluptuous", "Hourglass", "Natural"};
 
 namespace {
 // Each weight's girths are rounded to 0.01 and muscle to 0.001 before averaging,
@@ -32,7 +32,7 @@ BodyFeatures MeasurePreset(const BodyModel& model, const std::map<std::string, f
 	f.hips = (f.w0.hips + f.w100.hips) / 2;
 	f.thigh = (f.w0.thigh + f.w100.thigh) / 2;
 	f.arm = (f.w0.arm + f.w100.arm) / 2;
-	f.muscle = (Round(model.MuscleScore(small), 0.001) + Round(model.MuscleScore(big), 0.001)) / 2;
+	f.muscle = (Round(model.MuscleScore(small, false), 0.001) + Round(model.MuscleScore(big, true), 0.001)) / 2;
 	f.thighsTouch = f.w0.thighsTouch || f.w100.thighsTouch;
 	return f;
 }
@@ -40,14 +40,22 @@ BodyFeatures MeasurePreset(const BodyModel& model, const std::map<std::string, f
 // First match wins.
 std::string Categorize(const BodyFeatures& f, const Thresholds& t) {
 	const double B = f.bust, W = f.waist, H = f.hips, T = f.thigh;
+	if (H > 0 && T > 0 && H <= t.petiteHips && T <= t.petiteThigh &&
+		((B > 0 && B <= t.petiteBust) || (W > 0 && W <= t.slimWaist)))
+		return "Petite";
+	if (B > 0 && H > 0 && W > 0 && B <= t.slimBust && H <= t.slimHips && W <= t.slimWaist)
+		return "Slim";
+	return ShapeTrait(f, t);
+}
+
+std::string ShapeTrait(const BodyFeatures& f, const Thresholds& t) {
+	const double B = f.bust, W = f.waist, H = f.hips;
+	if (B <= 0 || H <= 0 || W <= 0)
+		return "Natural";
 	if (f.muscle >= t.muscle)
 		return "Muscular";
 	if (W / std::max(B, H) >= t.thickWaistRatio)
 		return "Thick";
-	if (B <= t.petiteBust && H <= t.petiteHips && T <= t.petiteThigh)
-		return "Petite";
-	if (B <= t.slimBust && H <= t.slimHips && W <= t.slimWaist)
-		return "Slim";
 	if (B - H >= t.buxomBustOverHips)
 		return "Buxom";
 	if (H - B >= t.pearHipsOverBust)

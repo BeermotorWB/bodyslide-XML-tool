@@ -8,6 +8,9 @@
 #include <wx/slider.h>
 #include <wx/splitter.h>
 #include <wx/stattext.h>
+#include <wx/textctrl.h>
+
+#include <algorithm>
 
 namespace {
 const int kSliderSteps = 100;
@@ -41,11 +44,25 @@ DuplicatesTab::DuplicatesTab(wxWindow* parent)
 	top->Add(summary, 1, wxALIGN_CENTER_VERTICAL);
 	sizer->Add(top, 0, wxEXPAND | wxALL, 6);
 
+	auto* filterRow = new wxBoxSizer(wxHORIZONTAL);
+	filterRow->Add(new wxStaticText(this, wxID_ANY, "Filter:"), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
+	auto* filter = new wxTextCtrl(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxSize(240, -1), wxTE_PROCESS_ENTER);
+	filter->SetHint("Preset or file name, then Enter");
+	filter->Bind(wxEVT_TEXT_ENTER, [this, filter](wxCommandEvent&) {
+		const wxString text = filter->GetValue().Strip(wxString::both).Lower();
+		if (text != filterText) {
+			filterText = text;
+			RefreshList();
+		}
+	});
+	filterRow->Add(filter);
+	sizer->Add(filterRow, 0, wxLEFT | wxRIGHT | wxBOTTOM, 6);
+
 	auto* splitter = new wxSplitterWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_LIVE_UPDATE);
 	tree = new wxTreeListCtrl(splitter, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTL_MULTIPLE);
 	tree->AppendColumn("Group / Preset", 300);
 	tree->AppendColumn("Category", 85);
-	tree->AppendColumn("Gap", 55, wxALIGN_RIGHT);
+	tree->AppendColumn("Gap %", 65, wxALIGN_RIGHT);
 
 	auto* viewsPanel = new wxPanel(splitter);
 	auto* viewsSizer = new wxBoxSizer(wxHORIZONTAL);
@@ -101,12 +118,7 @@ void DuplicatesTab::SetRows(const std::vector<PresetRow>* newRows) {
 void DuplicatesTab::SetModel(std::shared_ptr<const BodyModel> newModel) {
 	model = std::move(newModel);
 	scaleMax = 0.0f; // Another body: other distances
-	for (PreviewView* v : views) {
-		if (model)
-			v->SetBody(model);
-		else
-			v->ClearBody();
-	}
+	ShowItem(wxTreeListItem());
 }
 
 void DuplicatesTab::SetData(std::shared_ptr<const DuplicateData> newData, const wxString& busyText) {
@@ -187,7 +199,7 @@ const DuplicatesTab::ItemInfo* DuplicatesTab::Info(wxTreeListItem item) const {
 void DuplicatesTab::Regroup() {
 	if (data && scaleMax <= 0.0f)
 		scaleMax = data->sliderMax;
-	sliderLabel->SetLabel(wxString::Format("bodies up to %.2f apart", Threshold()));
+	sliderLabel->SetLabel(wxString::Format("body gap up to %.2f%%", Threshold()));
 	if (data && rows)
 		groups = GroupDuplicates(*data, Threshold());
 	else
@@ -203,18 +215,25 @@ void DuplicatesTab::RefreshList() {
 
 	tree->Freeze();
 	tree->DeleteAllItems();
-	size_t presets = 0;
+	size_t presets = 0, visibleGroups = 0;
 	wxTreeListItem select;
 	if (data && rows) {
 		const wxTreeListItem root = tree->GetRootItem();
 		for (size_t g = 0; g < groups.size(); g++) {
+			if (!filterText.empty() && std::none_of(groups[g].begin(), groups[g].end(), [this](size_t member) {
+					const PresetRow& row = (*rows)[data->rows[member]];
+					return row.presetName.Lower().Contains(filterText) || row.fileName.Lower().Contains(filterText);
+				}))
+				continue;
+
+			++visibleGroups;
 			const size_t first = groups[g][0];
 			float widest = 0.0f;
 			for (size_t a : groups[g])
 				for (size_t b : groups[g])
 					widest = std::max(widest, data->Distance(a, b));
 			const wxTreeListItem groupItem =
-				tree->AppendItem(root, wxString::Format("Group %zu - %zu presets, up to %.2f apart", g + 1, groups[g].size(), widest),
+				tree->AppendItem(root, wxString::Format("Group %zu - %zu presets, gap up to %.2f%%", g + 1, groups[g].size(), widest),
 								 wxTreeListCtrl::NO_IMAGE, wxTreeListCtrl::NO_IMAGE, new ItemInfo(g, true, first, KeyOf(first)));
 			if (keepIsGroup && KeyOf(first) == keepKey)
 				select = groupItem;
@@ -247,7 +266,7 @@ void DuplicatesTab::RefreshList() {
 			}
 
 	if (data && rows)
-		summary->SetLabel(wxString::Format("%zu groups, %zu presets (of %zu CBBE presets compared)", groups.size(), presets,
+		summary->SetLabel(wxString::Format("%zu groups, %zu presets (of %zu CBBE presets compared)", visibleGroups, presets,
 										   data->rows.size()));
 	if (!select.IsOk())
 		select = tree->GetFirstItem();
@@ -276,7 +295,17 @@ void DuplicatesTab::ShowItem(wxTreeListItem item) {
 	if (!model || !rows || !data || !info || info->group >= groups.size()) {
 		viewLabels[0]->SetLabel("Weight 0");
 		viewLabels[1]->SetLabel("Weight 100");
+		if (viewsHaveBody) {
+			for (PreviewView* view : views)
+				view->ClearBody();
+			viewsHaveBody = false;
+		}
 		return;
+	}
+	if (!viewsHaveBody) {
+		for (PreviewView* view : views)
+			view->SetBody(model);
+		viewsHaveBody = true;
 	}
 	const PresetRow& row = (*rows)[data->rows[info->member]];
 	for (int v = 0; v < 2; v++) {

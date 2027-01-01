@@ -14,6 +14,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <map>
 #include <sstream>
 
@@ -305,7 +306,8 @@ bool RunRenameTest(const std::string& presetsDir, const std::string& project, co
 	return finish(outcome.errors.empty());
 }
 
-bool RunDuplicateTest(const std::string& presetsDir, const std::string& reportPath) {
+bool RunDuplicateTest(const std::string& presetsDir, const std::string& reportPath, bool pairDetails,
+					  std::optional<int> groupSlider) {
 	std::ostringstream rep;
 	Settings settings;
 	const std::string bodySlideDir{settings.BodySlideDir().ToUTF8()};
@@ -314,6 +316,16 @@ bool RunDuplicateTest(const std::string& presetsDir, const std::string& reportPa
 	for (const auto& b : bodies)
 		if (b.setName == "CBBE 3BBB Body Amazing")
 			body = &b;
+	if ((pairDetails || groupSlider) && !bodies.empty()) {
+		const std::string savedBody{settings.Body().ToUTF8()};
+		const auto selected = std::find_if(bodies.begin(), bodies.end(), [&savedBody](const BodyEntry& entry) {
+			return entry.setName == savedBody;
+		});
+		if (selected != bodies.end())
+			body = &*selected;
+		else if (!body)
+			body = &bodies.front();
+	}
 	std::string error;
 	BodyModel model;
 	if (!body || !model.Load(bodySlideDir, *body, error)) {
@@ -324,14 +336,49 @@ bool RunDuplicateTest(const std::string& presetsDir, const std::string& reportPa
 	std::atomic<size_t> done{0};
 	std::atomic<bool> cancel{false};
 	const auto t0 = std::chrono::steady_clock::now();
-	const DuplicateData data = FindDuplicates(model, rows, done, cancel);
+	if (pairDetails && std::count_if(rows.begin(), rows.end(), IsSortable) != 2) {
+		std::ofstream(std::filesystem::u8path(reportPath), std::ios::binary)
+			<< "FAIL --dupe-pair-details requires exactly two comparable CBBE presets\n";
+		return false;
+	}
+	std::array<float, 2> pairDistances{};
+	const DuplicateData data = FindDuplicates(model, rows, done, cancel, pairDetails ? &pairDistances : nullptr);
 	const auto t1 = std::chrono::steady_clock::now();
+	if (data.dist.empty()) {
+		std::ofstream(std::filesystem::u8path(reportPath), std::ios::binary) << "FAIL fewer than two comparable CBBE presets\n";
+		return false;
+	}
+	if (pairDetails) {
+		rep << "body: " << body->setName << " shape " << model.ShapeName() << '\n';
+		rep << "mean vertex distance (game units): weight 0 " << pairDistances[0]
+			<< ", weight 100 " << pairDistances[1] << ", mean of both " << (pairDistances[0] + pairDistances[1]) / 2.0f << '\n';
+		rep << "duplicate gap: " << data.dist.front() << "%\n";
+		const Thresholds thresholds = settings.SortThresholds();
+		for (size_t index : data.rows) {
+			const PresetRow& row = rows[index];
+			const BodyFeatures features = MeasurePreset(model, row.small, row.big);
+			const std::string category = Categorize(features, thresholds);
+			const std::string trait = ShapeTrait(features, thresholds);
+			rep << row.presetName.ToUTF8().data() << " (" << row.fileName.ToUTF8().data() << "): " << category;
+			if (trait != "Natural" && trait != category)
+				rep << ", shape trait " << trait;
+			rep << ", average muscle score " << features.muscle << '\n';
+			const Girths girths[] = {features.w0, features.w100};
+			const double muscle[] = {model.MuscleScore(row.small, false), model.MuscleScore(row.big, true)};
+			for (size_t weight = 0; weight < 2; ++weight) {
+				const Girths& g = girths[weight];
+				rep << "  weight " << weight * 100 << ": bust " << g.bust << ", waist " << g.waist
+					<< ", hips " << g.hips << ", thigh " << g.thigh << ", arm " << g.arm
+					<< ", muscle score " << muscle[weight] << '\n';
+			}
+		}
+	}
 	rep << "compared " << data.rows.size() << " presets, " << data.dist.size() << " pairs in "
-		<< std::chrono::duration<double>(t1 - t0).count() << " s, slider max " << data.sliderMax << "\n";
+		<< std::chrono::duration<double>(t1 - t0).count() << " s, slider max " << data.sliderMax << "%\n";
 	std::vector<float> sorted = data.dist;
 	std::sort(sorted.begin(), sorted.end());
 	for (double q : {0.0, 0.001, 0.01, 0.02, 0.1, 0.5, 1.0})
-		rep << "  pair distance at " << q * 100 << "%: " << sorted[std::min(sorted.size() - 1, size_t(q * sorted.size()))] << "\n";
+		rep << "  pair gap percentile " << q * 100 << "%: " << sorted[std::min(sorted.size() - 1, size_t(q * sorted.size()))] << "%\n";
 	for (int pct : {0, 5, 10, 25, 50, 100}) {
 		const auto groups = GroupDuplicates(data, data.sliderMax * pct / 100.0f);
 		size_t members = 0, biggest = 0;
@@ -346,6 +393,20 @@ bool RunDuplicateTest(const std::string& presetsDir, const std::string& reportPa
 				rep << "\n";
 			}
 	}
-	std::ofstream(std::filesystem::u8path(reportPath), std::ios::binary) << "DONE\n" << rep.str();
-	return true;
+	if (groupSlider) {
+		const float threshold = data.sliderMax * *groupSlider / 100.0f;
+		const auto groups = GroupDuplicates(data, threshold);
+		rep << "Groups at slider " << *groupSlider << "% (gap up to " << threshold << "%): " << groups.size() << '\n';
+		for (size_t g = 0; g < groups.size(); ++g) {
+			rep << "  Group " << g + 1 << '\n';
+			for (size_t member : groups[g]) {
+				const PresetRow& row = rows[data.rows[member]];
+				rep << "    " << std::quoted(std::string{row.presetName.ToUTF8()}) << " in "
+					<< std::quoted(std::string{row.fileName.ToUTF8()}) << '\n';
+			}
+		}
+	}
+	std::ofstream out(std::filesystem::u8path(reportPath), std::ios::binary);
+	out << "DONE\n" << rep.str();
+	return static_cast<bool>(out);
 }

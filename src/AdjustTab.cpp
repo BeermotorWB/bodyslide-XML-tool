@@ -9,6 +9,7 @@
 #include <wx/slider.h>
 #include <wx/splitter.h>
 #include <wx/stattext.h>
+#include <wx/textctrl.h>
 
 #include <algorithm>
 
@@ -17,9 +18,21 @@ AdjustTab::AdjustTab(wxWindow* parent) : wxPanel(parent) {
 	auto* buttons = new wxBoxSizer(wxHORIZONTAL);
 	auto* save = new wxButton(this, wxID_SAVE, "Save");
 	auto* saveAs = new wxButton(this, wxID_SAVEAS, "Save As...");
+	buttons->Add(new wxStaticText(this, wxID_ANY, "Filter:"), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
+	auto* filter = new wxTextCtrl(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxSize(240, -1), wxTE_PROCESS_ENTER);
+	filter->SetHint("Preset or file name, then Enter");
+	filter->Bind(wxEVT_TEXT_ENTER, [this, filter](wxCommandEvent&) {
+		const wxString text = filter->GetValue().Strip(wxString::both).Lower();
+		if (text != filterText) {
+			filterText = text;
+			RefreshList();
+		}
+	});
+	buttons->Add(filter);
+	buttons->AddStretchSpacer();
 	buttons->Add(save, 0, wxRIGHT, 6);
 	buttons->Add(saveAs);
-	outer->Add(buttons, 0, wxALIGN_RIGHT | wxLEFT | wxRIGHT | wxTOP, 6);
+	outer->Add(buttons, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 6);
 	auto* split = new wxSplitterWindow(this, wxID_ANY);
 	list = new wxListBox(split, wxID_ANY);
 	auto* panel = new wxPanel(split);
@@ -88,13 +101,19 @@ void AdjustTab::RefreshList() {
 	list->Clear();
 	selected = -1;
 	if (rows) for (size_t i = 0; i < rows->size(); ++i) {
-		if ((*rows)[i].status != PresetStatus::OK) continue;
-		if ((*rows)[i].fileName == selectedFile && (*rows)[i].presetName == selectedName) selected = static_cast<int>(shown.size());
+		const PresetRow& row = (*rows)[i];
+		if (row.status != PresetStatus::OK)
+			continue;
+		if (!filterText.empty() && !row.presetName.Lower().Contains(filterText) && !row.fileName.Lower().Contains(filterText))
+			continue;
+		if (row.fileName == selectedFile && row.presetName == selectedName)
+			selected = static_cast<int>(shown.size());
 		shown.push_back(i);
-		list->Append((*rows)[i].presetName);
+		list->Append(row.presetName);
 	}
-	if (selected < 0 && previous >= 0 && !shown.empty()) {
-		selected = std::min(previous, static_cast<int>(shown.size()) - 1);
+	if (selected < 0) {
+		if (!shown.empty() && (previous >= 0 || !filterText.empty()))
+			selected = std::clamp(previous, 0, static_cast<int>(shown.size()) - 1);
 		sliders[0]->SetValue(0);
 		sliders[1]->SetValue(100);
 		dirty = false;

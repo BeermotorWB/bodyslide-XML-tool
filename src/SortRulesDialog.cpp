@@ -69,18 +69,18 @@ SortRulesDialog::SortRulesDialog(wxWindow* parent, const std::vector<PresetRow>&
 		counts[index] = new wxStaticText(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxSize(110, -1));
 		grid->Add(counts[index], 0, wxALIGN_CENTER_VERTICAL);
 	};
-	rule(0, [&](wxSizer* s) { muscle = AddNumber(this, s, "muscle score >=", t.muscle, 5.0, 0.01, 3); });
-	rule(1, [&](wxSizer* s) { thickRatio = AddNumber(this, s, "waist / max(bust, hips) >=", t.thickWaistRatio, 2.0, 0.01, 2); });
-	rule(2, [&](wxSizer* s) {
-		petiteBust = AddNumber(this, s, "bust <=", t.petiteBust, 300.0, 0.5, 1);
-		petiteHips = AddNumber(this, s, "and hips <=", t.petiteHips, 300.0, 0.5, 1);
+	rule(0, [&](wxSizer* s) {
+		petiteBust = AddNumber(this, s, "(waist within Slim limit or bust <=", t.petiteBust, 300.0, 0.5, 1);
+		petiteHips = AddNumber(this, s, ") and hips <=", t.petiteHips, 300.0, 0.5, 1);
 		petiteThigh = AddNumber(this, s, "and thigh <=", t.petiteThigh, 300.0, 0.5, 1);
 	});
-	rule(3, [&](wxSizer* s) {
+	rule(1, [&](wxSizer* s) {
 		slimBust = AddNumber(this, s, "bust <=", t.slimBust, 300.0, 0.5, 1);
 		slimHips = AddNumber(this, s, "and hips <=", t.slimHips, 300.0, 0.5, 1);
 		slimWaist = AddNumber(this, s, "and waist <=", t.slimWaist, 300.0, 0.5, 1);
 	});
+	rule(2, [&](wxSizer* s) { muscle = AddNumber(this, s, "muscle score >=", t.muscle, 5.0, 0.01, 3); });
+	rule(3, [&](wxSizer* s) { thickRatio = AddNumber(this, s, "waist / max(bust, hips) >=", t.thickWaistRatio, 2.0, 0.01, 2); });
 	rule(4, [&](wxSizer* s) { buxom = AddNumber(this, s, "bust - hips >=", t.buxomBustOverHips, 100.0, 0.5, 1); });
 	rule(5, [&](wxSizer* s) { pear = AddNumber(this, s, "hips - bust >=", t.pearHipsOverBust, 100.0, 0.5, 1); });
 	rule(6, [&](wxSizer* s) {
@@ -182,13 +182,20 @@ void SortRulesDialog::Recompute() {
 	list->Freeze();
 	for (long item = 0; item < static_cast<long>(listed.size()); item++) {
 		const PresetRow& row = rows[listed[item]];
-		const wxString after = row.categorySetByUser ? row.category : wxString(Categorize(FeaturesOf(row), t));
+		const BodyFeatures features = FeaturesOf(row);
+		const wxString after = row.categorySetByUser ? row.category : wxString(Categorize(features, t));
 		if (int i = CategoryIndex(row.category); i >= 0)
 			now[i]++;
 		if (int i = CategoryIndex(after); i >= 0)
 			next[i]++;
 		const bool changed = after != row.category;
-		list->SetItem(item, ColNew, changed ? after + "  (changes)" : after);
+		wxString label = after;
+		const wxString trait = ShapeTrait(features, t);
+		if (!row.categorySetByUser && trait != "Natural" && trait != after)
+			label += " (" + trait + ")";
+		if (changed)
+			label += "  (changes)";
+		list->SetItem(item, ColNew, label);
 		list->SetItemTextColour(item, changed ? Theme::MultiBodyText() : list->GetTextColour());
 	}
 	list->Thaw();

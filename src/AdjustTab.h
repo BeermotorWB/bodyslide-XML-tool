@@ -38,6 +38,7 @@ private:
 	PreviewView* views[2] = {nullptr, nullptr};
 	int selected = -1;
 	wxString selectedFile, selectedName;
+	wxString filterText;
 	bool dirty = false;
 	bool updating = false;
 	bool viewsHaveBody = false;

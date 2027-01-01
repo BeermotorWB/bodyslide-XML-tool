@@ -2,14 +2,15 @@
 
 #include "PresetScan.h"
 
+#include <array>
 #include <atomic>
 #include <vector>
 
 class BodyModel;
 
 // Duplicate and near-identical presets (SPEC.md "6. Duplicates"): every sorted CBBE preset is built
-// on the body (measured shape, weight 0 and 100) and every pair is compared by how far apart the two
-// bodies are: the mean distance between matching vertices, weight 0 and 100 averaged, in game units.
+// on the measured shape. The score uses relative girth differences and mesh displacement,
+// taking the larger of the two weight scores. Gaps are percentages.
 struct DuplicateData {
 	std::vector<size_t> rows;	// Row index of each compared preset
 	std::vector<float> dist;	// Condensed pair distances: pair (i < j) at Index(i, j)
@@ -25,7 +26,7 @@ struct DuplicateData {
 
 // Compares every pair, on all cores. `done` counts finished presets (out of rows.size()).
 DuplicateData FindDuplicates(const BodyModel& model, const std::vector<PresetRow>& rows, std::atomic<size_t>& done,
-							 const std::atomic<bool>& cancel);
+							 const std::atomic<bool>& cancel, std::array<float, 2>* pairDistances = nullptr);
 
 // Groups of presets that are all within `maxDistance` of each other (closest pairs first; no chaining). Groups of 2 or more, in file order of their first preset; members are indices into
 // DuplicateData::rows, in file order.

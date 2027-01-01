@@ -9,6 +9,7 @@
 #include <wx/app.h>
 #include <wx/cmdline.h>
 #include <wx/image.h>
+#include <wx/log.h>
 
 // BodySlide's libraries expect each app to define this (BodySlideApp.cpp does the same).
 // This tool keeps its own settings in its ini; nothing is loaded into it.
@@ -40,6 +41,8 @@ public:
 		parser.AddOption("", "project", "Project name for --renametest");
 		parser.AddOption("", "log", "Log CSV for --renametest");
 		parser.AddOption("", "dupetest", "Compare the presets in this folder for duplicates (read only), then exit");
+		parser.AddSwitch("", "dupe-pair-details", "Report measurements and distances by weight for two presets in --dupetest");
+		parser.AddOption("", "dupe-group-slider", "List all --dupetest groups at a slider position from 0 to 100", wxCMD_LINE_VAL_NUMBER);
 		parser.AddSwitch("", "adjusttest", "Check adjustment arithmetic and preset output, then exit");
 	}
 
@@ -53,6 +56,15 @@ public:
 		parser.Found("project", &project);
 		parser.Found("log", &logPath);
 		parser.Found("dupetest", &dupeTestDir);
+		dupePairDetails = parser.Found("dupe-pair-details");
+		long position;
+		if (parser.Found("dupe-group-slider", &position)) {
+			if (dupeTestDir.empty() || position < 0 || position > 100) {
+				wxLogError("--dupe-group-slider requires --dupetest and a position from 0 to 100.");
+				return false;
+			}
+			dupeGroupSlider = static_cast<int>(position);
+		}
 		adjustTest = parser.Found("adjusttest");
 		return true;
 	}
@@ -61,7 +73,7 @@ public:
 		if (adjustTest)
 			return RunAdjustTest(reportPath.ToUTF8().data()) ? 0 : 1;
 		if (!dupeTestDir.empty())
-			return RunDuplicateTest(dupeTestDir.ToUTF8().data(), reportPath.ToUTF8().data()) ? 0 : 1;
+			return RunDuplicateTest(dupeTestDir.ToUTF8().data(), reportPath.ToUTF8().data(), dupePairDetails, dupeGroupSlider) ? 0 : 1;
 		if (!renameTestDir.empty())
 			return RunRenameTest(renameTestDir.ToUTF8().data(), project.ToUTF8().data(), logPath.ToUTF8().data(),
 								 reportPath.ToUTF8().data())
@@ -75,6 +87,8 @@ public:
 private:
 	wxString selfTestDir, expectedCsv, reportPath;
 	wxString renameTestDir, project, logPath, dupeTestDir;
+	std::optional<int> dupeGroupSlider;
+	bool dupePairDetails = false;
 	bool adjustTest = false;
 };
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <string>
 
 // Testing Set A (SPEC.md "Testing"): sorts a preset folder on the body from the ini's game
@@ -13,7 +14,8 @@ bool RunRenameTest(const std::string& presetsDir, const std::string& project, co
 				   const std::string& reportPath);
 
 // Headless duplicate comparison on a folder (read only): distances, group counts per slider position.
-bool RunDuplicateTest(const std::string& presetsDir, const std::string& reportPath);
+bool RunDuplicateTest(const std::string& presetsDir, const std::string& reportPath, bool pairDetails,
+					  std::optional<int> groupSlider);
 
 // Checks adjustment arithmetic and preset output using in-memory fixtures.
 bool RunAdjustTest(const std::string& reportPath);

@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <map>
 #include <numeric>
 #include <thread>
 
@@ -13,6 +12,30 @@ namespace {
 
 // About this many vertices per body are compared; enough to tell bodies apart, cheap enough for every pair.
 const size_t kSampleVerts = 3000;
+
+// Cap the largest girth gap at the next largest so a local change does not dominate.
+double BodyGap(const Girths& a, const Girths& b, double meshGap) {
+	const std::array left = {a.bust, a.waist, a.hips, a.thigh, a.arm};
+	const std::array right = {b.bust, b.waist, b.hips, b.thigh, b.arm};
+	double total = meshGap, largest = 0.0, second = 0.0;
+	size_t count = 0;
+	for (size_t i = 0; i < left.size(); ++i) {
+		if (left[i] <= 0.0 || right[i] <= 0.0)
+			continue;
+		const double gap = std::abs(left[i] - right[i]) / std::max(left[i], right[i]);
+		if (gap > largest) {
+			second = largest;
+			largest = gap;
+		}
+		else
+			second = std::max(second, gap);
+		total += gap;
+		++count;
+	}
+	if (count >= 2)
+		total -= largest - second;
+	return 100.0 * total / (count + 1);
+}
 
 template<typename Work>
 void RunOnAllCores(size_t count, Work work) {
@@ -33,7 +56,7 @@ void RunOnAllCores(size_t count, Work work) {
 } // namespace
 
 DuplicateData FindDuplicates(const BodyModel& model, const std::vector<PresetRow>& rows, std::atomic<size_t>& done,
-							 const std::atomic<bool>& cancel) {
+							 const std::atomic<bool>& cancel, std::array<float, 2>* pairDistances) {
 	DuplicateData data;
 	for (size_t i = 0; i < rows.size(); i++)
 		if (IsSortable(rows[i]))
@@ -43,7 +66,17 @@ DuplicateData FindDuplicates(const BodyModel& model, const std::vector<PresetRow
 		return data;
 
 	// Sampled vertices of every body, weight 0 then weight 100, as one flat array per preset.
-	const size_t vertCount = model.Shapes().empty() ? 0 : model.Build({}, false).size();
+	if (model.Shapes().empty())
+		return {};
+	const auto reference = model.Build({}, false);
+	if (reference.empty())
+		return {};
+	const auto [bottom, top] = std::minmax_element(reference.begin(), reference.end(),
+		[](const auto& a, const auto& b) { return a.z < b.z; });
+	const double bodyHeight = top->z - bottom->z;
+	if (bodyHeight <= 0.0)
+		return {};
+	const size_t vertCount = reference.size();
 	const size_t stride = std::max<size_t>(1, vertCount / kSampleVerts);
 	std::vector<size_t> samples;
 	for (size_t v = 0; v < vertCount; v += stride)
@@ -51,6 +84,7 @@ DuplicateData FindDuplicates(const BodyModel& model, const std::vector<PresetRow
 	const size_t perBody = samples.size() * 2;
 
 	std::vector<std::vector<float>> bodies(n);
+	std::vector<std::array<Girths, 2>> girths(n);
 	RunOnAllCores(n, [&](size_t i) {
 		if (cancel)
 			return;
@@ -59,6 +93,7 @@ DuplicateData FindDuplicates(const BodyModel& model, const std::vector<PresetRow
 		out.reserve(perBody * 3);
 		for (int w = 0; w < 2; w++) {
 			const auto verts = model.Build(w == 0 ? row.small : row.big, w == 1);
+			girths[i][w] = MeasureBody(verts, model.Triangles());
 			for (size_t v : samples) {
 				out.push_back(verts[v].x);
 				out.push_back(verts[v].y);
@@ -70,7 +105,7 @@ DuplicateData FindDuplicates(const BodyModel& model, const std::vector<PresetRow
 	if (cancel)
 		return data;
 
-	// Every pair: mean vertex distance over both weights.
+	// A pair must be similar at both weights, so use the larger endpoint gap.
 	data.dist.assign(n * (n - 1) / 2, 0.0f);
 	RunOnAllCores(n, [&](size_t i) {
 		if (cancel)
@@ -78,14 +113,24 @@ DuplicateData FindDuplicates(const BodyModel& model, const std::vector<PresetRow
 		const float* a = bodies[i].data();
 		for (size_t j = i + 1; j < n; j++) {
 			const float* b = bodies[j].data();
-			double sum = 0.0;
-			for (size_t k = 0; k < perBody; k++) {
-				const float dx = a[3 * k] - b[3 * k];
-				const float dy = a[3 * k + 1] - b[3 * k + 1];
-				const float dz = a[3 * k + 2] - b[3 * k + 2];
-				sum += std::sqrt(dx * dx + dy * dy + dz * dz);
+			std::array<double, 2> meanVertices{};
+			std::array<double, 2> gaps{};
+			for (size_t weight = 0; weight < 2; ++weight) {
+				double sum = 0.0;
+				const size_t begin = weight * samples.size();
+				const size_t end = begin + samples.size();
+				for (size_t k = begin; k < end; ++k) {
+					const float dx = a[3 * k] - b[3 * k];
+					const float dy = a[3 * k + 1] - b[3 * k + 1];
+					const float dz = a[3 * k + 2] - b[3 * k + 2];
+					sum += std::sqrt(dx * dx + dy * dy + dz * dz);
+				}
+				meanVertices[weight] = sum / samples.size();
+				gaps[weight] = BodyGap(girths[i][weight], girths[j][weight], meanVertices[weight] / bodyHeight);
 			}
-			data.dist[data.Index(i, j)] = static_cast<float>(sum / perBody);
+			data.dist[data.Index(i, j)] = static_cast<float>(std::max(gaps[0], gaps[1]));
+			if (pairDistances && n == 2)
+				*pairDistances = {static_cast<float>(meanVertices[0]), static_cast<float>(meanVertices[1])};
 		}
 	});
 

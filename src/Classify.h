@@ -31,4 +31,5 @@ struct BodyFeatures {
 
 BodyFeatures MeasurePreset(const BodyModel& model, const std::map<std::string, float>& small,
 						   const std::map<std::string, float>& big);
+std::string ShapeTrait(const BodyFeatures& f, const Thresholds& t);
 std::string Categorize(const BodyFeatures& f, const Thresholds& t = Thresholds());

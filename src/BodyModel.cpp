@@ -27,6 +27,10 @@ std::string Lower(std::string s) {
 	return s;
 }
 
+float MorphValue(const Slider& slider, float resolvedValue) {
+	return slider.invert ? 1.0f - resolvedValue : resolvedValue;
+}
+
 } // namespace
 
 std::vector<BodyEntry> FindBodies(const std::string& bodySlideDir) {
@@ -128,20 +132,22 @@ bool BodyModel::Load(const std::string& bodySlideDir, const BodyEntry& body, std
 
 	const Shape& body0 = shapes[measured];
 	for (const char* m : kMuscleSliders) {
-		double strength = 0.0;
 		for (size_t i = 0; i < set.size(); i++) {
-			if (set[i].name != m)
+			if (sliders[i].name != m || sliders[i].zap || sliders[i].uv)
 				continue;
 			const std::string dataName = set[i].TargetDataName(body0.target);
 			if (dataName.empty())
 				continue;
+			double strength = 0.0;
 			if (auto* d = diffs.GetDiffSet(dataName))
 				for (const auto& [idx, v] : *d)
 					if (idx < body0.base.size())
 						strength += std::fabs(v.x) + std::fabs(v.y) + std::fabs(v.z);
+			if (strength > 0.0) {
+				muscleStrength.emplace(i, strength);
+				muscleTotal += strength;
+			}
 		}
-		muscleStrength[m] = strength;
-		muscleTotal += strength;
 	}
 	return true;
 }
@@ -171,39 +177,42 @@ std::map<std::string, float> BodyModel::ValuesAtWeight(const std::map<std::strin
 
 std::vector<nifly::Vector3> BodyModel::BuildShape(size_t shapeIndex, const std::map<std::string, float>& values, bool big) const {
 	const Shape& shape = shapes[shapeIndex];
-	std::vector<Slider> set = sliders;
-	for (size_t i = 0; i < set.size(); i++) {
-		auto it = values.find(set[i].name);
-		set[i].value = it != values.end() ? it->second : (big ? defBig[i] : defSmall[i]);
-	}
-	const std::vector<float> toggled = ToggledSliderValues(set);
+	const std::vector<float> resolved = ResolveSliderValues(values, big);
 
 	std::vector<nifly::Vector3> verts = shape.base;
-	for (size_t i = 0; i < set.size(); i++) {
-		const Slider& slider = set[i];
+	for (size_t i = 0; i < sliders.size(); i++) {
+		const Slider& slider = sliders[i];
 		if (slider.zap || slider.uv)
 			continue;
-		float val = toggled[i];
-		if (slider.invert)
-			val = 1.0f - val;
+		const float val = MorphValue(slider, resolved[i]);
 		for (const std::string& dataName : slider.linkedDataSets)
 			diffs.ApplyDiff(dataName, shape.target, val, &verts);
 	}
-	for (size_t i = 0; i < set.size(); i++)
-		if (set[i].clamp && toggled[i] > 0)
-			for (const std::string& dataName : set[i].linkedDataSets)
+	for (size_t i = 0; i < sliders.size(); i++)
+		if (sliders[i].clamp && resolved[i] > 0)
+			for (const std::string& dataName : sliders[i].linkedDataSets)
 				diffs.ApplyClamp(dataName, shape.target, &verts);
 	return verts;
 }
 
-float BodyModel::MuscleScore(const std::map<std::string, float>& values) const {
+std::vector<float> BodyModel::ResolveSliderValues(const std::map<std::string, float>& values, bool big) const {
+	const auto& defaults = big ? defBig : defSmall;
+	std::vector<Slider> set = sliders;
+	for (size_t i = 0; i < set.size(); ++i) {
+		const auto value = values.find(set[i].name);
+		set[i].value = value != values.end() ? value->second : defaults[i];
+	}
+	return ToggledSliderValues(set);
+}
+
+float BodyModel::MuscleScore(const std::map<std::string, float>& values, bool big) const {
 	if (muscleTotal <= 0.0)
 		return 0.0f;
+	const std::vector<float> resolved = ResolveSliderValues(values, big);
 	double sum = 0.0;
-	for (const auto& [name, strength] : muscleStrength) {
-		auto it = values.find(name);
-		const double v = it != values.end() ? it->second : 0.0;
-		sum += std::max(v, 0.0) * strength;
+	for (const auto& [i, strength] : muscleStrength) {
+		const double value = MorphValue(sliders[i], resolved[i]);
+		sum += std::max(value, 0.0) * strength;
 	}
 	return static_cast<float>(sum / muscleTotal);
 }
