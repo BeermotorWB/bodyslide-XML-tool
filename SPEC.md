@@ -1,6 +1,6 @@
 # bodyslide-XML-tool — Spec (v2.0)
 
-Personal tool, never distributed. Reuses BodySlide code (GPL-3.0).
+Personal tool, published as an unsupported proof of concept under GPL-3.0. Reuses BodySlide code (GPL-3.0).
 
 ## Workflow (authoritative, from the user)
 
