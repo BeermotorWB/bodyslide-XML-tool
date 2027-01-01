@@ -185,15 +185,16 @@ almost-identical "big boobs with giant ass" presets) and culling them by hand.
 
 - Only sorted CBBE presets are compared. Only the folder the user opened is read; never the game's
   `SliderPresets` unless the user opens that folder.
-- For each weight, compare five relative girth differences and the mean distance between matching
-  sampled vertices relative to body height, and average the signals. The displayed gap is the larger
-  of the two weight scores, in percent.
+- Only the **weight 100** bodies are compared; many authors leave weight 0 at zeroed sliders, so it says
+  little about a preset. The signals are five relative girth differences and the mean distance between
+  matching sampled vertices relative to body height. The displayed gap is in percent.
   Runs on all cores again after each sort, Rescan, delete or a body change.
 - **Find:** a choice of two scores; switching regroups at once without comparing again.
-  - **Close duplicates** (default): every difference counts in full, so presets that differ only in
+  - **Close duplicates** (default): the gap is the largest single signal, so presets that differ only in
     one place (e.g. the bust) are kept apart.
-  - **Look-alikes:** the largest girth difference is capped at the second largest, so presets with
-    the same overall build and one deliberate local difference are grouped.
+  - **Look-alikes:** the gap is the average of the signals; the largest girth difference is capped at
+    the second largest, so presets with the same overall build and one deliberate local difference are
+    grouped.
 - **How close** slider from "closer" to "looser"; groups update while dragging. Its range is the
   closest 2% of all pairs, measured separately for each Find choice; default 5% of that range. The
   range stays the same after deletes and rescans; it's measured again only for another folder or body.
@@ -326,7 +327,7 @@ Categories set by hand carry over.
   `bodyslide-XML-tool.exe --renametest <dir> --project <name> --log <csv> --report <file>`.
 - **Duplicates** (read only): `bodyslide-XML-tool.exe --dupetest <dir> --report <file>` reports pair
   gaps and group counts at several slider positions, for both Find choices. Add `--dupe-pair-details` for two comparable
-  presets to report per-weight girths and raw mesh distances, overall categories and shape traits.
+  presets to report per-weight girths, the raw weight 100 mesh distance, overall categories and shape traits.
   Add `--dupe-group-slider <0–100>` to list every group and its members at that slider position.
 
 ## Later / to discuss

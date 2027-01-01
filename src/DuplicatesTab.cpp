@@ -26,8 +26,9 @@ DuplicatesTab::DuplicatesTab(wxWindow* parent)
 	const wxString kinds[kGapKinds] = {"Close duplicates", "Look-alikes"}; // In GapKind order
 	kindChoice = new wxChoice(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, static_cast<int>(kGapKinds), kinds);
 	kindChoice->SetSelection(0);
-	kindChoice->SetToolTip("Close duplicates: every difference counts, also one in a single place such as the bust.\n"
-						   "Look-alikes: the same overall build; one local difference is mostly ignored.");
+	kindChoice->SetToolTip("Close duplicates: the biggest single difference counts, e.g. only the bust.\n"
+						   "Look-alikes: the same overall build; one local difference is mostly ignored.\n"
+						   "Both compare weight 100 only.");
 	kindChoice->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) {
 		// While a comparison runs the tree stays empty; its results use the new choice.
 		if (data)

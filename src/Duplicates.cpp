@@ -13,8 +13,8 @@ namespace {
 // About this many vertices per body are compared; enough to tell bodies apart, cheap enough for every pair.
 const size_t kSampleVerts = 3000;
 
-// Both scores of a pair at one weight, by GapKind. For look-alikes the largest girth gap is capped at
-// the next largest so a local change does not dominate.
+// Both scores of a pair, by GapKind. Close: the largest single difference. Look-alikes: the average, with
+// the largest girth gap capped at the next largest so a local change does not dominate.
 std::array<double, kGapKinds> BodyGaps(const Girths& a, const Girths& b, double meshGap) {
 	const std::array left = {a.bust, a.waist, a.hips, a.thigh, a.arm};
 	const std::array right = {b.bust, b.waist, b.hips, b.thigh, b.arm};
@@ -34,7 +34,7 @@ std::array<double, kGapKinds> BodyGaps(const Girths& a, const Girths& b, double 
 		++count;
 	}
 	const double capped = count >= 2 ? total - (largest - second) : total;
-	return {100.0 * total / (count + 1), 100.0 * capped / (count + 1)};
+	return {100.0 * std::max(largest, meshGap), 100.0 * capped / (count + 1)};
 }
 
 template<typename Work>
@@ -56,7 +56,7 @@ void RunOnAllCores(size_t count, Work work) {
 } // namespace
 
 DuplicateData FindDuplicates(const BodyModel& model, const std::vector<PresetRow>& rows, std::atomic<size_t>& done,
-							 const std::atomic<bool>& cancel, std::array<float, 2>* pairDistances) {
+							 const std::atomic<bool>& cancel, float* pairDistance) {
 	DuplicateData data;
 	for (size_t i = 0; i < rows.size(); i++)
 		if (IsSortable(rows[i]))
@@ -65,7 +65,7 @@ DuplicateData FindDuplicates(const BodyModel& model, const std::vector<PresetRow
 	if (n < 2)
 		return data;
 
-	// Sampled vertices of every body, weight 0 then weight 100, as one flat array per preset.
+	// Sampled vertices of every weight 100 body, as one flat array per preset.
 	if (model.Shapes().empty())
 		return {};
 	const auto reference = model.Build({}, false);
@@ -81,31 +81,28 @@ DuplicateData FindDuplicates(const BodyModel& model, const std::vector<PresetRow
 	std::vector<size_t> samples;
 	for (size_t v = 0; v < vertCount; v += stride)
 		samples.push_back(v);
-	const size_t perBody = samples.size() * 2;
 
 	std::vector<std::vector<float>> bodies(n);
-	std::vector<std::array<Girths, 2>> girths(n);
+	std::vector<Girths> girths(n);
 	RunOnAllCores(n, [&](size_t i) {
 		if (cancel)
 			return;
 		const PresetRow& row = rows[data.rows[i]];
 		std::vector<float>& out = bodies[i];
-		out.reserve(perBody * 3);
-		for (int w = 0; w < 2; w++) {
-			const auto verts = model.Build(w == 0 ? row.small : row.big, w == 1);
-			girths[i][w] = MeasureBody(verts, model.Triangles());
-			for (size_t v : samples) {
-				out.push_back(verts[v].x);
-				out.push_back(verts[v].y);
-				out.push_back(verts[v].z);
-			}
+		out.reserve(samples.size() * 3);
+		const auto verts = model.Build(row.big, true);
+		girths[i] = MeasureBody(verts, model.Triangles());
+		for (size_t v : samples) {
+			out.push_back(verts[v].x);
+			out.push_back(verts[v].y);
+			out.push_back(verts[v].z);
 		}
 		++done;
 	});
 	if (cancel)
 		return data;
 
-	// A pair must be similar at both weights, so use the larger endpoint gap.
+	// Weight 100 only: many authors leave weight 0 at zeroed sliders, so it says little about a preset.
 	for (auto& dist : data.dist)
 		dist.assign(n * (n - 1) / 2, 0.0f);
 	RunOnAllCores(n, [&](size_t i) {
@@ -114,27 +111,19 @@ DuplicateData FindDuplicates(const BodyModel& model, const std::vector<PresetRow
 		const float* a = bodies[i].data();
 		for (size_t j = i + 1; j < n; j++) {
 			const float* b = bodies[j].data();
-			std::array<double, 2> meanVertices{};
-			std::array<double, kGapKinds> gaps{};
-			for (size_t weight = 0; weight < 2; ++weight) {
-				double sum = 0.0;
-				const size_t begin = weight * samples.size();
-				const size_t end = begin + samples.size();
-				for (size_t k = begin; k < end; ++k) {
-					const float dx = a[3 * k] - b[3 * k];
-					const float dy = a[3 * k + 1] - b[3 * k + 1];
-					const float dz = a[3 * k + 2] - b[3 * k + 2];
-					sum += std::sqrt(dx * dx + dy * dy + dz * dz);
-				}
-				meanVertices[weight] = sum / samples.size();
-				const auto atWeight = BodyGaps(girths[i][weight], girths[j][weight], meanVertices[weight] / bodyHeight);
-				for (size_t kind = 0; kind < kGapKinds; ++kind)
-					gaps[kind] = std::max(gaps[kind], atWeight[kind]);
+			double sum = 0.0;
+			for (size_t k = 0; k < samples.size(); ++k) {
+				const float dx = a[3 * k] - b[3 * k];
+				const float dy = a[3 * k + 1] - b[3 * k + 1];
+				const float dz = a[3 * k + 2] - b[3 * k + 2];
+				sum += std::sqrt(dx * dx + dy * dy + dz * dz);
 			}
+			const double meanDistance = sum / samples.size();
+			const auto gaps = BodyGaps(girths[i], girths[j], meanDistance / bodyHeight);
 			for (size_t kind = 0; kind < kGapKinds; ++kind)
 				data.dist[kind][data.Index(i, j)] = static_cast<float>(gaps[kind]);
-			if (pairDistances && n == 2)
-				*pairDistances = {static_cast<float>(meanVertices[0]), static_cast<float>(meanVertices[1])};
+			if (pairDistance && n == 2)
+				*pairDistance = static_cast<float>(meanDistance);
 		}
 	});
 

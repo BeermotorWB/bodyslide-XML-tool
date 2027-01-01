@@ -341,8 +341,8 @@ bool RunDuplicateTest(const std::string& presetsDir, const std::string& reportPa
 			<< "FAIL --dupe-pair-details requires exactly two comparable CBBE presets\n";
 		return false;
 	}
-	std::array<float, 2> pairDistances{};
-	const DuplicateData data = FindDuplicates(model, rows, done, cancel, pairDetails ? &pairDistances : nullptr);
+	float pairDistance = 0.0f;
+	const DuplicateData data = FindDuplicates(model, rows, done, cancel, pairDetails ? &pairDistance : nullptr);
 	const auto t1 = std::chrono::steady_clock::now();
 	if (data.Distances(GapKind::Close).empty()) {
 		std::ofstream(std::filesystem::u8path(reportPath), std::ios::binary) << "FAIL fewer than two comparable CBBE presets\n";
@@ -350,8 +350,7 @@ bool RunDuplicateTest(const std::string& presetsDir, const std::string& reportPa
 	}
 	if (pairDetails) {
 		rep << "body: " << body->setName << " shape " << model.ShapeName() << '\n';
-		rep << "mean vertex distance (game units): weight 0 " << pairDistances[0]
-			<< ", weight 100 " << pairDistances[1] << ", mean of both " << (pairDistances[0] + pairDistances[1]) / 2.0f << '\n';
+		rep << "mean vertex distance at weight 100 (game units): " << pairDistance << '\n';
 		rep << "close duplicates gap: " << data.Distances(GapKind::Close).front() << "%, look-alikes gap: "
 			<< data.Distances(GapKind::LookAlike).front() << "%\n";
 		const Thresholds thresholds = settings.SortThresholds();

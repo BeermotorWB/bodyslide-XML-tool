@@ -9,13 +9,13 @@
 class BodyModel;
 
 // Duplicate and near-identical presets (SPEC.md "6. Duplicates"): every sorted CBBE preset is built
-// on the measured shape. The score uses relative girth differences and mesh displacement,
-// taking the larger of the two weight scores. Gaps are percentages.
+// at weight 100 on the measured shape. The score uses relative girth differences and mesh displacement.
+// Gaps are percentages.
 
-// How much the largest girth difference counts. Values index the arrays in DuplicateData.
+// How the differences of a pair make one score. Values index the arrays in DuplicateData.
 enum class GapKind {
-	Close,	   // In full: a difference in one place keeps presets apart
-	LookAlike, // Capped at the second largest: one local difference doesn't matter
+	Close,	   // The largest single difference: one in one place keeps presets apart
+	LookAlike, // The average, largest girth capped at the second largest: one local difference doesn't matter
 };
 constexpr size_t kGapKinds = 2;
 
@@ -36,7 +36,7 @@ struct DuplicateData {
 
 // Compares every pair, on all cores. `done` counts finished presets (out of rows.size()).
 DuplicateData FindDuplicates(const BodyModel& model, const std::vector<PresetRow>& rows, std::atomic<size_t>& done,
-							 const std::atomic<bool>& cancel, std::array<float, 2>* pairDistances = nullptr);
+							 const std::atomic<bool>& cancel, float* pairDistance = nullptr);
 
 // Groups of presets that are all within `maxDistance` of each other (closest pairs first; no chaining). Groups of 2 or more, in file order of their first preset; members are indices into
 // DuplicateData::rows, in file order.
