@@ -344,7 +344,7 @@ bool RunDuplicateTest(const std::string& presetsDir, const std::string& reportPa
 	std::array<float, 2> pairDistances{};
 	const DuplicateData data = FindDuplicates(model, rows, done, cancel, pairDetails ? &pairDistances : nullptr);
 	const auto t1 = std::chrono::steady_clock::now();
-	if (data.dist.empty()) {
+	if (data.Distances(GapKind::Close).empty()) {
 		std::ofstream(std::filesystem::u8path(reportPath), std::ios::binary) << "FAIL fewer than two comparable CBBE presets\n";
 		return false;
 	}
@@ -352,7 +352,8 @@ bool RunDuplicateTest(const std::string& presetsDir, const std::string& reportPa
 		rep << "body: " << body->setName << " shape " << model.ShapeName() << '\n';
 		rep << "mean vertex distance (game units): weight 0 " << pairDistances[0]
 			<< ", weight 100 " << pairDistances[1] << ", mean of both " << (pairDistances[0] + pairDistances[1]) / 2.0f << '\n';
-		rep << "duplicate gap: " << data.dist.front() << "%\n";
+		rep << "close duplicates gap: " << data.Distances(GapKind::Close).front() << "%, look-alikes gap: "
+			<< data.Distances(GapKind::LookAlike).front() << "%\n";
 		const Thresholds thresholds = settings.SortThresholds();
 		for (size_t index : data.rows) {
 			const PresetRow& row = rows[index];
@@ -373,36 +374,39 @@ bool RunDuplicateTest(const std::string& presetsDir, const std::string& reportPa
 			}
 		}
 	}
-	rep << "compared " << data.rows.size() << " presets, " << data.dist.size() << " pairs in "
-		<< std::chrono::duration<double>(t1 - t0).count() << " s, slider max " << data.sliderMax << "%\n";
-	std::vector<float> sorted = data.dist;
-	std::sort(sorted.begin(), sorted.end());
-	for (double q : {0.0, 0.001, 0.01, 0.02, 0.1, 0.5, 1.0})
-		rep << "  pair gap percentile " << q * 100 << "%: " << sorted[std::min(sorted.size() - 1, size_t(q * sorted.size()))] << "%\n";
-	for (int pct : {0, 5, 10, 25, 50, 100}) {
-		const auto groups = GroupDuplicates(data, data.sliderMax * pct / 100.0f);
-		size_t members = 0, biggest = 0;
-		for (const auto& g : groups)
-			members += g.size(), biggest = std::max(biggest, g.size());
-		rep << "slider " << pct << "%: " << groups.size() << " groups, " << members << " presets, biggest " << biggest << "\n";
-		if (pct == 10)
-			for (size_t g = 0; g < std::min<size_t>(groups.size(), 8); g++) {
-				rep << "    group " << g + 1 << ":";
-				for (size_t m : groups[g])
-					rep << " [" << rows[data.rows[m]].presetName.ToUTF8().data() << "]";
-				rep << "\n";
-			}
-	}
-	if (groupSlider) {
-		const float threshold = data.sliderMax * *groupSlider / 100.0f;
-		const auto groups = GroupDuplicates(data, threshold);
-		rep << "Groups at slider " << *groupSlider << "% (gap up to " << threshold << "%): " << groups.size() << '\n';
-		for (size_t g = 0; g < groups.size(); ++g) {
-			rep << "  Group " << g + 1 << '\n';
-			for (size_t member : groups[g]) {
-				const PresetRow& row = rows[data.rows[member]];
-				rep << "    " << std::quoted(std::string{row.presetName.ToUTF8()}) << " in "
-					<< std::quoted(std::string{row.fileName.ToUTF8()}) << '\n';
+	rep << "compared " << data.rows.size() << " presets, " << data.Distances(GapKind::Close).size() << " pairs in "
+		<< std::chrono::duration<double>(t1 - t0).count() << " s\n";
+	for (const GapKind kind : {GapKind::Close, GapKind::LookAlike}) {
+		rep << "== " << (kind == GapKind::Close ? "Close duplicates" : "Look-alikes") << ", slider max " << data.SliderMax(kind) << "%\n";
+		std::vector<float> sorted = data.Distances(kind);
+		std::sort(sorted.begin(), sorted.end());
+		for (double q : {0.0, 0.001, 0.01, 0.02, 0.1, 0.5, 1.0})
+			rep << "  pair gap percentile " << q * 100 << "%: " << sorted[std::min(sorted.size() - 1, size_t(q * sorted.size()))] << "%\n";
+		for (int pct : {0, 5, 10, 25, 50, 100}) {
+			const auto groups = GroupDuplicates(data, kind, data.SliderMax(kind) * pct / 100.0f);
+			size_t members = 0, biggest = 0;
+			for (const auto& g : groups)
+				members += g.size(), biggest = std::max(biggest, g.size());
+			rep << "slider " << pct << "%: " << groups.size() << " groups, " << members << " presets, biggest " << biggest << "\n";
+			if (pct == 10)
+				for (size_t g = 0; g < std::min<size_t>(groups.size(), 8); g++) {
+					rep << "    group " << g + 1 << ":";
+					for (size_t m : groups[g])
+						rep << " [" << rows[data.rows[m]].presetName.ToUTF8().data() << "]";
+					rep << "\n";
+				}
+		}
+		if (groupSlider) {
+			const float threshold = data.SliderMax(kind) * *groupSlider / 100.0f;
+			const auto groups = GroupDuplicates(data, kind, threshold);
+			rep << "Groups at slider " << *groupSlider << "% (gap up to " << threshold << "%): " << groups.size() << '\n';
+			for (size_t g = 0; g < groups.size(); ++g) {
+				rep << "  Group " << g + 1 << '\n';
+				for (size_t member : groups[g]) {
+					const PresetRow& row = rows[data.rows[member]];
+					rep << "    " << std::quoted(std::string{row.presetName.ToUTF8()}) << " in "
+						<< std::quoted(std::string{row.fileName.ToUTF8()}) << '\n';
+				}
 			}
 		}
 	}

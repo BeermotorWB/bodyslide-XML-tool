@@ -13,8 +13,9 @@ namespace {
 // About this many vertices per body are compared; enough to tell bodies apart, cheap enough for every pair.
 const size_t kSampleVerts = 3000;
 
-// Cap the largest girth gap at the next largest so a local change does not dominate.
-double BodyGap(const Girths& a, const Girths& b, double meshGap) {
+// Both scores of a pair at one weight, by GapKind. For look-alikes the largest girth gap is capped at
+// the next largest so a local change does not dominate.
+std::array<double, kGapKinds> BodyGaps(const Girths& a, const Girths& b, double meshGap) {
 	const std::array left = {a.bust, a.waist, a.hips, a.thigh, a.arm};
 	const std::array right = {b.bust, b.waist, b.hips, b.thigh, b.arm};
 	double total = meshGap, largest = 0.0, second = 0.0;
@@ -32,9 +33,8 @@ double BodyGap(const Girths& a, const Girths& b, double meshGap) {
 		total += gap;
 		++count;
 	}
-	if (count >= 2)
-		total -= largest - second;
-	return 100.0 * total / (count + 1);
+	const double capped = count >= 2 ? total - (largest - second) : total;
+	return {100.0 * total / (count + 1), 100.0 * capped / (count + 1)};
 }
 
 template<typename Work>
@@ -106,7 +106,8 @@ DuplicateData FindDuplicates(const BodyModel& model, const std::vector<PresetRow
 		return data;
 
 	// A pair must be similar at both weights, so use the larger endpoint gap.
-	data.dist.assign(n * (n - 1) / 2, 0.0f);
+	for (auto& dist : data.dist)
+		dist.assign(n * (n - 1) / 2, 0.0f);
 	RunOnAllCores(n, [&](size_t i) {
 		if (cancel)
 			return;
@@ -114,7 +115,7 @@ DuplicateData FindDuplicates(const BodyModel& model, const std::vector<PresetRow
 		for (size_t j = i + 1; j < n; j++) {
 			const float* b = bodies[j].data();
 			std::array<double, 2> meanVertices{};
-			std::array<double, 2> gaps{};
+			std::array<double, kGapKinds> gaps{};
 			for (size_t weight = 0; weight < 2; ++weight) {
 				double sum = 0.0;
 				const size_t begin = weight * samples.size();
@@ -126,25 +127,30 @@ DuplicateData FindDuplicates(const BodyModel& model, const std::vector<PresetRow
 					sum += std::sqrt(dx * dx + dy * dy + dz * dz);
 				}
 				meanVertices[weight] = sum / samples.size();
-				gaps[weight] = BodyGap(girths[i][weight], girths[j][weight], meanVertices[weight] / bodyHeight);
+				const auto atWeight = BodyGaps(girths[i][weight], girths[j][weight], meanVertices[weight] / bodyHeight);
+				for (size_t kind = 0; kind < kGapKinds; ++kind)
+					gaps[kind] = std::max(gaps[kind], atWeight[kind]);
 			}
-			data.dist[data.Index(i, j)] = static_cast<float>(std::max(gaps[0], gaps[1]));
+			for (size_t kind = 0; kind < kGapKinds; ++kind)
+				data.dist[kind][data.Index(i, j)] = static_cast<float>(gaps[kind]);
 			if (pairDistances && n == 2)
 				*pairDistances = {static_cast<float>(meanVertices[0]), static_cast<float>(meanVertices[1])};
 		}
 	});
 
-	// The slider spans the closest 2% of all pairs: near-identical at the left, loose look-alikes at the right.
-	std::vector<float> sorted = data.dist;
-	const size_t at = std::min(sorted.size() - 1, sorted.size() / 50);
-	std::nth_element(sorted.begin(), sorted.begin() + at, sorted.end());
-	data.sliderMax = std::max(sorted[at], 0.01f);
+	// The slider spans the closest 2% of all pairs: near-identical at the left, loosest at the right.
+	for (size_t kind = 0; kind < kGapKinds; ++kind) {
+		std::vector<float> sorted = data.dist[kind];
+		const size_t at = std::min(sorted.size() - 1, sorted.size() / 50);
+		std::nth_element(sorted.begin(), sorted.begin() + at, sorted.end());
+		data.sliderMax[kind] = std::max(sorted[at], 0.01f);
+	}
 	return data;
 }
 
 // Closest pairs first; two groups join only when every member of one is within `maxDistance` of
 // every member of the other, so a group never drifts through a chain of look-alikes.
-std::vector<std::vector<size_t>> GroupDuplicates(const DuplicateData& data, float maxDistance) {
+std::vector<std::vector<size_t>> GroupDuplicates(const DuplicateData& data, GapKind kind, float maxDistance) {
 	const size_t n = data.rows.size();
 	struct Pair {
 		float d;
@@ -153,7 +159,7 @@ std::vector<std::vector<size_t>> GroupDuplicates(const DuplicateData& data, floa
 	std::vector<Pair> pairs;
 	for (size_t i = 0; i < n; i++)
 		for (size_t j = i + 1; j < n; j++) {
-			const float d = data.dist[data.Index(i, j)];
+			const float d = data.Distance(kind, i, j);
 			if (d <= maxDistance)
 				pairs.push_back({d, i, j});
 		}
@@ -172,7 +178,7 @@ std::vector<std::vector<size_t>> GroupDuplicates(const DuplicateData& data, floa
 		bool allClose = true;
 		for (size_t x : members[a]) {
 			for (size_t y : members[b])
-				if (data.Distance(x, y) > maxDistance) {
+				if (data.Distance(kind, x, y) > maxDistance) {
 					allClose = false;
 					break;
 				}

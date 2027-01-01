@@ -186,12 +186,17 @@ almost-identical "big boobs with giant ass" presets) and culling them by hand.
 - Only sorted CBBE presets are compared. Only the folder the user opened is read; never the game's
   `SliderPresets` unless the user opens that folder.
 - For each weight, compare five relative girth differences and the mean distance between matching
-  sampled vertices relative to body height. Cap the largest girth difference at the second largest
-  and average the signals. The displayed gap is the larger of the two weight scores, in percent.
+  sampled vertices relative to body height, and average the signals. The displayed gap is the larger
+  of the two weight scores, in percent.
   Runs on all cores again after each sort, Rescan, delete or a body change.
-- **How close** slider from "copies" to "look-alikes"; groups update while dragging. Its range is the
-  closest 2% of all pairs; default 10% of that range. The range stays the same after deletes and
-  rescans; it's measured again only for another folder or body.
+- **Find:** a choice of two scores; switching regroups at once without comparing again.
+  - **Close duplicates** (default): every difference counts in full, so presets that differ only in
+    one place (e.g. the bust) are kept apart.
+  - **Look-alikes:** the largest girth difference is capped at the second largest, so presets with
+    the same overall build and one deliberate local difference are grouped.
+- **How close** slider from "closer" to "looser"; groups update while dragging. Its range is the
+  closest 2% of all pairs, measured separately for each Find choice; default 5% of that range. The
+  range stays the same after deletes and rescans; it's measured again only for another folder or body.
 - A group only holds presets that are all within the limit of each other (no chaining).
 - A **tree**: a row per group (`Group 3 - 4 presets, up to 0.12 apart`), its presets under it
   (columns Category, Gap = distance to the group's first preset). All groups start open; folded groups
@@ -320,7 +325,7 @@ Categories set by hand carry over.
   Rename runs headless on a **scratch copy** only:
   `bodyslide-XML-tool.exe --renametest <dir> --project <name> --log <csv> --report <file>`.
 - **Duplicates** (read only): `bodyslide-XML-tool.exe --dupetest <dir> --report <file>` reports pair
-  gaps and group counts at several slider positions. Add `--dupe-pair-details` for two comparable
+  gaps and group counts at several slider positions, for both Find choices. Add `--dupe-pair-details` for two comparable
   presets to report per-weight girths and raw mesh distances, overall categories and shape traits.
   Add `--dupe-group-slider <0–100>` to list every group and its members at that slider position.
 

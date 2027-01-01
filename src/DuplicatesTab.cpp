@@ -22,11 +22,23 @@ DuplicatesTab::DuplicatesTab(wxWindow* parent)
 	auto* sizer = new wxBoxSizer(wxVERTICAL);
 
 	auto* top = new wxBoxSizer(wxHORIZONTAL);
+	top->Add(new wxStaticText(this, wxID_ANY, "Find:"), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
+	const wxString kinds[kGapKinds] = {"Close duplicates", "Look-alikes"}; // In GapKind order
+	kindChoice = new wxChoice(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, static_cast<int>(kGapKinds), kinds);
+	kindChoice->SetSelection(0);
+	kindChoice->SetToolTip("Close duplicates: every difference counts, also one in a single place such as the bust.\n"
+						   "Look-alikes: the same overall build; one local difference is mostly ignored.");
+	kindChoice->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) {
+		// While a comparison runs the tree stays empty; its results use the new choice.
+		if (data)
+			Regroup();
+	});
+	top->Add(kindChoice, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 12);
 	top->Add(new wxStaticText(this, wxID_ANY, "How close:"), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
-	top->Add(new wxStaticText(this, wxID_ANY, "copies"), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 4);
-	slider = new wxSlider(this, wxID_ANY, 10, 0, kSliderSteps, wxDefaultPosition, wxSize(260, -1));
+	top->Add(new wxStaticText(this, wxID_ANY, "closer"), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 4);
+	slider = new wxSlider(this, wxID_ANY, 5, 0, kSliderSteps, wxDefaultPosition, wxSize(260, -1));
 	top->Add(slider, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 4);
-	top->Add(new wxStaticText(this, wxID_ANY, "look-alikes"), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 10);
+	top->Add(new wxStaticText(this, wxID_ANY, "looser"), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 10);
 	sliderLabel = new wxStaticText(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxSize(170, -1));
 	top->Add(sliderLabel, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 12);
 	top->Add(new wxStaticText(this, wxID_ANY, "Lighting:"), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
@@ -117,7 +129,7 @@ void DuplicatesTab::SetRows(const std::vector<PresetRow>* newRows) {
 
 void DuplicatesTab::SetModel(std::shared_ptr<const BodyModel> newModel) {
 	model = std::move(newModel);
-	scaleMax = 0.0f; // Another body: other distances
+	ResetScale(); // Another body: other distances
 	ShowItem(wxTreeListItem());
 }
 
@@ -181,10 +193,15 @@ void DuplicatesTab::RememberFolded() {
 		}
 }
 
+GapKind DuplicatesTab::Kind() const {
+	return static_cast<GapKind>(kindChoice->GetSelection());
+}
+
 float DuplicatesTab::Threshold() const {
 	if (!data)
 		return 0.0f;
-	return (scaleMax > 0.0f ? scaleMax : data->sliderMax) * slider->GetValue() / kSliderSteps;
+	const float kept = scaleMax[static_cast<size_t>(Kind())];
+	return (kept > 0.0f ? kept : data->SliderMax(Kind())) * slider->GetValue() / kSliderSteps;
 }
 
 wxString DuplicatesTab::KeyOf(size_t member) const {
@@ -197,11 +214,13 @@ const DuplicatesTab::ItemInfo* DuplicatesTab::Info(wxTreeListItem item) const {
 }
 
 void DuplicatesTab::Regroup() {
-	if (data && scaleMax <= 0.0f)
-		scaleMax = data->sliderMax;
+	if (data)
+		for (size_t kind = 0; kind < kGapKinds; ++kind)
+			if (scaleMax[kind] <= 0.0f)
+				scaleMax[kind] = data->sliderMax[kind];
 	sliderLabel->SetLabel(wxString::Format("body gap up to %.2f%%", Threshold()));
 	if (data && rows)
-		groups = GroupDuplicates(*data, Threshold());
+		groups = GroupDuplicates(*data, Kind(), Threshold());
 	else
 		groups.clear();
 	RefreshList();
@@ -231,7 +250,7 @@ void DuplicatesTab::RefreshList() {
 			float widest = 0.0f;
 			for (size_t a : groups[g])
 				for (size_t b : groups[g])
-					widest = std::max(widest, data->Distance(a, b));
+					widest = std::max(widest, data->Distance(Kind(), a, b));
 			const wxTreeListItem groupItem =
 				tree->AppendItem(root, wxString::Format("Group %zu - %zu presets, gap up to %.2f%%", g + 1, groups[g].size(), widest),
 								 wxTreeListCtrl::NO_IMAGE, wxTreeListCtrl::NO_IMAGE, new ItemInfo(g, true, first, KeyOf(first)));
@@ -246,7 +265,7 @@ void DuplicatesTab::RefreshList() {
 				const wxTreeListItem item = tree->AppendItem(groupItem, row.presetName, wxTreeListCtrl::NO_IMAGE,
 															 wxTreeListCtrl::NO_IMAGE, new ItemInfo(g, false, member, KeyOf(member)));
 				tree->SetItemText(item, ColCategory, row.category);
-				tree->SetItemText(item, ColGap, member == first ? wxString("-") : wxString::Format("%.2f", data->Distance(member, first)));
+				tree->SetItemText(item, ColGap, member == first ? wxString("-") : wxString::Format("%.2f", data->Distance(Kind(), member, first)));
 				if (!keepIsGroup && KeyOf(member) == keepKey)
 					select = item;
 				presets++;
